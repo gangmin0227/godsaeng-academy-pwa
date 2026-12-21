@@ -219,7 +219,7 @@
     try { return fmt.format(new Date(ts * 1000)); } catch (e) { return ''; }
   }
   function fmtNum(n) { return Number(n || 0).toLocaleString('ko-KR'); }
-  function fmtClock(ts) { return safeFmt(DTF_CLOCK, ts); }
+  function fmtTimeStamp(ts) { return safeFmt(DTF_CLOCK, ts); }
   function fmtDay(ts) { return safeFmt(DTF_DAY, ts); }
   function fmtStamp(ts) { return safeFmt(DTF_STAMP, ts); }
   function dayKey(ts) { return safeFmt(DTF_KEY, ts); }
@@ -239,11 +239,11 @@
     return r + '초';
   }
   function fmtChatTime(ts) {
-    if (dayKey(ts) === dayKey(nowS())) return fmtClock(ts);
+    if (dayKey(ts) === dayKey(nowS())) return fmtTimeStamp(ts);
     return fmtStamp(ts);
   }
   function fmtQuestStamp(ts) {
-    return dayKey(ts) === dayKey(nowS()) ? fmtClock(ts) : fmtStamp(ts);
+    return dayKey(ts) === dayKey(nowS()) ? fmtTimeStamp(ts) : fmtStamp(ts);
   }
   function questTimeLine(q) {
     if (!q || !q.completed_at || !q.created_at) return '';
@@ -730,6 +730,48 @@
   function isFriendUser(uid) {
     const fs = State.meData && Array.isArray(State.meData.friends) ? State.meData.friends : [];
     return fs.some(function (f) { return f.id === uid; });
+  }
+  function isBlockedUser(uid) {
+    const bs = State.meData && Array.isArray(State.meData.blocks) ? State.meData.blocks : [];
+    return bs.some(function (b) { return b.id === uid; });
+  }
+  function blockConfirmBody(target) {
+    return target.nickname + '님을 차단할까요? 차단하면 친구 관계가 해제되고 서로 1:1 채팅·친구 요청·펫 선물을 할 수 없습니다. 광장과 친구 목록에서도 서로 보이지 않습니다.';
+  }
+  function confirmBlockUser(target, onDone) {
+    openConfirm({
+      title: '차단', body: blockConfirmBody(target), confirmLabel: '차단', cancelLabel: '취소', danger: true, focusInput: false,
+      onConfirm: async function () {
+        const res = await api('POST', 'api/block', { target_id: target.id });
+        if (!res.ok) { toast(res.message || '차단하지 못했습니다.', 'warn'); return false; }
+        toast(res.message || (target.nickname + '님을 차단했습니다.'), 'ok');
+        if (State.activeChat && State.activeChat.peer && State.activeChat.peer.id === target.id) {
+          State.activeChat.blockedByMe = true;
+          State.activeChat.blockedByThem = false;
+          State.activeChat.canChat = false;
+        }
+        if (State.chatDraft && State.chatDraft.peerId === target.id) State.chatDraft = { peerId: target.id, text: '' };
+        await refreshMe();
+        await loadChats();
+        if (typeof onDone === 'function') await onDone(res);
+        renderAll();
+        return true;
+      }
+    });
+  }
+  async function unblockUser(target, onDone) {
+    const res = await api('POST', 'api/unblock', { target_id: target.id });
+    if (!res.ok) { toast(res.message || '차단을 해제하지 못했습니다.', 'warn'); return false; }
+    toast(res.message || '차단을 해제했습니다.', 'ok');
+    if (State.activeChat && State.activeChat.peer && State.activeChat.peer.id === target.id) {
+      State.activeChat.blockedByMe = false;
+      State.activeChat.canChat = !State.activeChat.blockedByThem;
+    }
+    await refreshMe();
+    await loadChats();
+    if (typeof onDone === 'function') await onDone(res);
+    renderAll();
+    return true;
   }
 
   // ======================================================================
@@ -1493,7 +1535,7 @@
     const logList = h('div', { class: 'log-list' });
     if (!events.length) logList.append(h('div', { class: 'empty', text: '아직 기록이 없습니다. 첫 퀘스트를 등록해 보세요.' }));
     events.slice(0, 10).forEach(function (ev) {
-      logList.append(h('div', { class: 'log-line ' + ev.kind }, h('span', { class: 'log-time mono', text: fmtClock(ev.t) }), h('span', { class: 'log-text', text: ev.text })));
+      logList.append(h('div', { class: 'log-line ' + ev.kind }, h('span', { class: 'log-time mono', text: fmtTimeStamp(ev.t) }), h('span', { class: 'log-text', text: ev.text })));
     });
     logPanel.append(logList);
     colR.append(logPanel);
@@ -1519,6 +1561,36 @@
     fr.append(h('div', { class: 'hint', text: '친구의 할 일 목록과 친구 공개 모험 일지를 볼 수 있고 1:1 채팅을 나눌 수 있습니다. 친구 ' + (d.friends || []).length + '명 · 받은 친구 요청 ' + reqIn + ' · 보낸 친구 요청 ' + reqOut }));
     if (reqIn > 0) fr.append(h('div', { class: 'btn-row' }, h('button', { class: 'btn gold grow', text: '받은 친구 요청 ' + reqIn + '건 보기', onclick: function () { switchTab('plaza'); } })));
     colR.append(fr);
+
+    // 차단 관리 (내가 차단한 사용자 · 차단 해제)
+    const blocksList = Array.isArray(d.blocks) ? d.blocks : [];
+    const bl = h('section', { class: 'sys blocked-panel', id: 'blocked-panel' });
+    bl.append(sysHead('BLOCKED', '차단 ' + blocksList.length + '명'));
+    if (!blocksList.length) {
+      bl.append(h('div', { class: 'empty', text: '차단한 사용자가 없습니다. 1:1 채팅방 상단이나 상대 프로필에서 [차단]할 수 있습니다.' }));
+    } else {
+      const brow = h('div', { class: 'blocked-list' });
+      blocksList.forEach(function (b) {
+        const rowEl = h('div', { class: 'blocked-row', dataset: { uid: String(b.id) } });
+        rowEl.append(avatarEl(b, 40));
+        const bm = h('div', { class: 'blocked-mid' });
+        bm.append(h('span', { class: 'blocked-name', text: b.nickname }));
+        bm.append(h('span', { class: 'blocked-sub', text: '차단됨 · 메시지·친구 요청·펫 선물 차단' }));
+        rowEl.append(bm);
+        const ub = h('button', { class: 'btn ghost sm blocked-unblock', text: '차단 해제' });
+        ub.addEventListener('click', async function () {
+          ub.disabled = true;
+          const done = await unblockUser(b, function () { refreshPlaza(); });
+          ub.disabled = false;
+          if (!done) toast('차단을 해제하지 못했습니다.', 'warn');
+        });
+        rowEl.append(ub);
+        brow.append(rowEl);
+      });
+      bl.append(brow);
+    }
+    bl.append(h('div', { class: 'hint', text: '차단한 상대는 광장·친구 목록·채팅 목록에서 서로 보이지 않고, 메시지·친구 요청·펫 선물이 차단됩니다. 언제든 여기서 차단을 해제할 수 있습니다.' }));
+    colR.append(bl);
 
     grid.append(colL, colR);
     root.append(grid);
@@ -1656,7 +1728,7 @@
     top.append(h('span', { class: 'mana-chip', text: '💎' + (q.mana_reward != null ? q.mana_reward : (dinfo.mana || 0)) }));
     card.append(top);
     card.append(h('div', { class: 'q-title', text: q.title }));
-    card.append(h('div', { class: 'q-meta', text: '난이도 ' + dinfo.name + '  ·  제한시간 ' + q.limit_min + '분  ·  최소 대기 ' + fmtDur(q.min_wait_sec) + '  ·  등록 ' + fmtClock(q.created_at) }));
+    card.append(h('div', { class: 'q-meta', text: '난이도 ' + dinfo.name + '  ·  제한시간 ' + q.limit_min + '분  ·  최소 대기 ' + fmtDur(q.min_wait_sec) + '  ·  등록 ' + fmtTimeStamp(q.created_at) }));
     card.append(h('div', { class: 'q-meta', text: questAbilityHint(q) }));
 
     const line = h('span', { class: 'mono q-state' });
@@ -2475,7 +2547,7 @@
     top.append(chip);
     top.append(h('span', { class: 'xp-chip', style: 'margin-left:0', text: s.duration_min + '분' }));
     top.append(h('span', { class: 'pill ' + (s.source === 'stopwatch' ? 'on' : 'off'), text: s.source === 'stopwatch' ? '⏱ 스톱워치' : '✍ 직접 입력' }));
-    top.append(h('span', { class: 'mono dim', style: 'font-size:10.5px', text: fmtClock(s.started_at) + '–' + fmtClock(s.ended_at) }));
+    top.append(h('span', { class: 'mono dim', style: 'font-size:10.5px', text: fmtTimeStamp(s.started_at) + '–' + fmtTimeStamp(s.ended_at) }));
     main.append(top);
     if (s.note) main.append(h('div', { class: 'sr-sub', text: s.note }));
     const bits = ['📘 지혜 +' + (s.wisdom_xp || 0) + ' XP'];
@@ -2858,7 +2930,7 @@
     if (!u || !u.study) return 0;
     return Math.max(0, Number(u.study.today_sec || 0) + liveExtraSec(u));
   }
-  function fmtClock(sec) {
+  function fmtElapsed(sec) {
     sec = Math.max(0, Math.floor(sec || 0));
     const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s2 = sec % 60;
     const mm = (m < 10 ? '0' : '') + m, ss = (s2 < 10 ? '0' : '') + s2;
@@ -2890,7 +2962,7 @@
     (State.plaza || []).forEach(function (u) { byId[String(u.id)] = u; });
     document.querySelectorAll('.study-live-time[data-uid]').forEach(function (el) {
       const u = byId[el.getAttribute('data-uid')];
-      if (u) el.textContent = '⏱ ' + fmtClock(liveElapsedFor(u));
+      if (u) el.textContent = '⏱ ' + fmtElapsed(liveElapsedFor(u));
     });
     document.querySelectorAll('.study-today-time[data-uid]').forEach(function (el) {
       const u = byId[el.getAttribute('data-uid')];
@@ -3138,7 +3210,7 @@
       subj.append(h('span', { class: 'sls-dot', style: 'background:' + (st.subject_color || '#C5A15A') }));
       subj.append(h('span', { text: (st.subject_name || '공부') + ' 중' }));
       stLine.append(subj);
-      stLine.append(h('span', { class: 'study-live-time mono', dataset: { uid: String(u.id) }, text: '⏱ ' + fmtClock(liveElapsedFor(u)) }));
+      stLine.append(h('span', { class: 'study-live-time mono', dataset: { uid: String(u.id) }, text: '⏱ ' + fmtElapsed(liveElapsedFor(u)) }));
       body.append(stLine);
       if (liveTodayFor(u) > 0) {
         body.append(h('div', { class: 'study-today-line' }, h('span', { text: '오늘 누적 ' }), h('span', { class: 'study-today-time mono', dataset: { uid: String(u.id) }, text: fmtStudyDur(liveTodayFor(u)) })));
@@ -3222,7 +3294,7 @@
       if (u.study.studying) {
         ps.append(h('span', { class: 'psl-dot', style: 'background:' + (u.study.subject_color || '#C5A15A') }));
         ps.append(h('span', { text: '지금 ' + (u.study.subject_name || '공부') + ' 공부 중' }));
-        ps.append(h('span', { class: 'mono study-live-time', dataset: { uid: String(u.id) }, text: '⏱ ' + fmtClock(liveElapsedFor(u)) }));
+        ps.append(h('span', { class: 'mono study-live-time', dataset: { uid: String(u.id) }, text: '⏱ ' + fmtElapsed(liveElapsedFor(u)) }));
       } else {
         ps.append(h('span', { text: '📊 오늘 공부 ' + fmtStudyDur(u.study.today_sec || 0) + ' · 지금은 휴식 중' }));
       }
@@ -3275,41 +3347,60 @@
         return true;
       };
       if (!u.is_ai) {
-        if (rel.friend) {
-          const b = h('button', { class: 'btn gold grow', text: '친구 ✓', title: '눌러서 친구 끊기' });
-          b.addEventListener('click', function () {
-            openConfirm({
-              title: '친구 끊기',
-              body: u.nickname + '님과 친구를 끊을까요? 친구를 끊으면 서로의 할 일 목록과 친구 공개 모험 일지를 볼 수 없고 1:1 채팅도 닫힙니다.',
-              confirmLabel: '친구 끊기', danger: true, focusInput: false,
-              onConfirm: async function () { return await doFriend('remove'); }
-            });
+        if (rel.blocked) {
+          actions.append(h('span', { class: 'pill lock grow', text: '🚫 차단한 사용자' }));
+          const ub = h('button', { class: 'btn ghost', text: '차단 해제' });
+          ub.addEventListener('click', async function () {
+            ub.disabled = true;
+            await unblockUser(u, function () { refreshPlaza(); });
+            await refreshProfileSheet();
           });
-          actions.append(b);
-        } else if (rel.outgoing) {
-          const b = h('button', { class: 'btn ghost grow', text: '요청 취소 · 대기 중' });
-          b.addEventListener('click', function () { doFriend('cancel'); });
-          actions.append(b);
-        } else if (rel.incoming) {
-          const acc = h('button', { class: 'btn primary grow', text: '친구 수락' });
-          acc.addEventListener('click', function () { doFriend('accept'); });
-          const rej = h('button', { class: 'btn ghost', text: '거절' });
-          rej.addEventListener('click', function () { doFriend('reject'); });
-          actions.append(acc, rej);
+          actions.append(ub);
+        } else if (rel.blocked_by) {
+          actions.append(h('span', { class: 'pill lock grow', text: '🚫 상대방이 차단했습니다' }));
         } else {
-          const b = h('button', { class: 'btn primary grow', text: '＋ 친구 요청' });
-          b.addEventListener('click', function () { doFriend('request'); });
-          actions.append(b);
-        }
+          if (rel.friend) {
+            const b = h('button', { class: 'btn gold grow', text: '친구 ✓', title: '눌러서 친구 끊기' });
+            b.addEventListener('click', function () {
+              openConfirm({
+                title: '친구 끊기',
+                body: u.nickname + '님과 친구를 끊을까요? 친구를 끊으면 서로의 할 일 목록과 친구 공개 모험 일지를 볼 수 없고 1:1 채팅도 닫힙니다.',
+                confirmLabel: '친구 끊기', danger: true, focusInput: false,
+                onConfirm: async function () { return await doFriend('remove'); }
+              });
+            });
+            actions.append(b);
+          } else if (rel.outgoing) {
+            const b = h('button', { class: 'btn ghost grow', text: '요청 취소 · 대기 중' });
+            b.addEventListener('click', function () { doFriend('cancel'); });
+            actions.append(b);
+          } else if (rel.incoming) {
+            const acc = h('button', { class: 'btn primary grow', text: '친구 수락' });
+            acc.addEventListener('click', function () { doFriend('accept'); });
+            const rej = h('button', { class: 'btn ghost', text: '거절' });
+            rej.addEventListener('click', function () { doFriend('reject'); });
+            actions.append(acc, rej);
+          } else {
+            const b = h('button', { class: 'btn primary grow', text: '＋ 친구 요청' });
+            b.addEventListener('click', function () { doFriend('request'); });
+            actions.append(b);
+          }
 
-        const canChat = rel.friend || isOwnerMe || u.is_owner;
-        const chatBtn = h('button', { class: 'btn ghost', text: '💬 1:1 채팅', disabled: !canChat });
-        chatBtn.addEventListener('click', function () {
-          closeSheet(handle);
-          State.tab = 'chat';
-          openThread(u);
-        });
-        actions.append(chatBtn);
+          const canChat = rel.friend || isOwnerMe || u.is_owner;
+          const chatBtn = h('button', { class: 'btn ghost', text: '💬 1:1 채팅', disabled: !canChat });
+          chatBtn.addEventListener('click', function () {
+            closeSheet(handle);
+            State.tab = 'chat';
+            openThread(u);
+          });
+          actions.append(chatBtn);
+
+          const blkBtn = h('button', { class: 'btn danger sm profile-block-btn', text: '차단' });
+          blkBtn.addEventListener('click', function () {
+            confirmBlockUser(u, async function () { refreshPlaza(); await refreshProfileSheet(); });
+          });
+          actions.append(blkBtn);
+        }
       } else {
         if (rel.friend) {
           actions.append(h('span', { class: 'pill lock grow', text: '🤖 AI 페이스메이커 · 친구 ✓' }));
@@ -3346,7 +3437,7 @@
         if (State.tab === 'plaza') renderPlazaList();
       });
       actions.append(likeBtn);
-      if (!u.is_ai) actions.append(h('button', { class: 'btn gold', text: '🎁 펫 선물하기', onclick: function () { openGiftSheet(u, handle); } }));
+      if (!u.is_ai && !rel.blocked && !rel.blocked_by) actions.append(h('button', { class: 'btn gold', text: '🎁 펫 선물하기', onclick: function () { openGiftSheet(u, handle); } }));
     }
     handle.content.append(actions);
 
@@ -3355,12 +3446,16 @@
     if (u.is_ai) {
       note = '🤖 AI 페이스메이커 — 초기 학습 동기부여를 위해 함께 공부하는 가상 계정입니다. 친구 요청을 보내면 즉시 수락되고, 1:1 채팅에서는 컨셉에 맞는 공부 응원 답장이 자동으로 돌아옵니다. 좋아요(응원)는 무료이며, 펫 선물·마석 등 재화는 소모되지 않습니다.';
     } else if (!rel.self) {
-      if (rel.friend) note = '친구 — 서로의 할 일 목록과 친구 공개 모험 일지를 볼 수 있고 1:1 채팅이 열립니다.';
+      if (rel.blocked) note = '차단한 사용자입니다. 차단을 해제하면 다시 친구 요청과 1:1 채팅을 할 수 있습니다.';
+      else if (rel.blocked_by) note = '상대방이 나를 차단했습니다. 친구 요청·1:1 채팅·펫 선물이 제한됩니다.';
+      else if (rel.friend) note = '친구 — 서로의 할 일 목록과 친구 공개 모험 일지를 볼 수 있고 1:1 채팅이 열립니다.';
       else if (rel.outgoing) note = '친구 요청을 보냈습니다. 상대가 수락하면 친구가 됩니다.';
       else if (rel.incoming) note = '상대가 나에게 친구 요청을 보냈습니다. [친구 수락]을 누르면 친구가 됩니다.';
       else note = '친구 요청을 보내고 상대가 수락하면 친구가 되어 할 일 목록·친구 공개 모험 일지·1:1 채팅이 열립니다.';
-      if (!rel.friend && !isOwnerMe && !u.is_owner) note += ' 1:1 채팅은 친구가 된 뒤에 열립니다.';
-      if (isOwnerMe && !rel.friend) note += ' 운영자는 친구 여부와 관계없이 누구와도 대화할 수 있습니다.';
+      if (!rel.blocked && !rel.blocked_by) {
+        if (!rel.friend && !isOwnerMe && !u.is_owner) note += ' 1:1 채팅은 친구가 된 뒤에 열립니다.';
+        if (isOwnerMe && !rel.friend) note += ' 운영자는 친구 여부와 관계없이 누구와도 대화할 수 있습니다.';
+      }
     }
     if (note) handle.content.append(h('div', { class: 'profile-note', text: note }));
 
@@ -3943,7 +4038,7 @@
   async function openThread(peer) {
     if (!State.meData) return;
     stopChatPoll();
-    State.activeChat = { peer: peer, messages: [], lastId: 0, loading: true, pollTimer: null, canChat: true };
+    State.activeChat = { peer: peer, messages: [], lastId: 0, loading: true, pollTimer: null, canChat: true, blockedByMe: false, blockedByThem: false };
     State.chatDraft = { peerId: peer.id, text: '' };
     State.tab = 'chat';
     renderAll();
@@ -3960,7 +4055,9 @@
     State.activeChat.messages = res.messages || [];
     State.activeChat.lastId = State.activeChat.messages.length ? State.activeChat.messages[State.activeChat.messages.length - 1].id : 0;
     State.activeChat.loading = false;
-    State.activeChat.canChat = res.can_chat !== false;
+    State.activeChat.blockedByMe = !!res.blocked_by_me;
+    State.activeChat.blockedByThem = !!res.blocked_by_them;
+    State.activeChat.canChat = res.can_chat !== false && !res.blocked && !State.activeChat.blockedByMe && !State.activeChat.blockedByThem;
     renderAll();
     startChatPoll();
     loadChats();
@@ -3989,6 +4086,13 @@
     ac.pollTimer = setInterval(async function () {
       if (!State.activeChat || State.activeChat !== ac || document.hidden) return;
       const res = await api('GET', 'api/messages?peer=' + ac.peer.id + '&after=' + ac.lastId);
+      if (res.ok && typeof res.blocked_by_me === 'boolean') {
+        const was = (!!ac.blockedByMe) + '|' + (!!ac.blockedByThem);
+        ac.blockedByMe = !!res.blocked_by_me;
+        ac.blockedByThem = !!res.blocked_by_them;
+        ac.canChat = res.can_chat !== false && !res.blocked && !ac.blockedByMe && !ac.blockedByThem;
+        if (was !== ((!!ac.blockedByMe) + '|' + (!!ac.blockedByThem))) renderAll();
+      }
       if (res.ok && res.messages && res.messages.length) {
         for (let i = 0; i < res.messages.length; i++) ac.messages.push(res.messages[i]);
         ac.lastId = res.messages[res.messages.length - 1].id;
@@ -4006,24 +4110,34 @@
   }
 
   function buildMessageNodes(box, messages) {
+    const ac = State.activeChat;
+    const blockedByMe = !!(ac && ac.blockedByMe);
+    const blockedByThem = !!(ac && ac.blockedByThem);
     if (!messages.length) {
       box.append(h('div', { class: 'empty', text: '아직 대화가 없습니다. 첫 메시지를 보내 보세요.' }));
-      return;
+    } else {
+      let lastDay = '';
+      messages.forEach(function (m) {
+        const day = fmtDay(m.created_at);
+        if (day !== lastDay) {
+          box.append(h('div', { class: 'day-sep' }, h('span', { text: day })));
+          lastDay = day;
+        }
+        const row = h('div', { class: 'msg-row ' + (m.from_me ? 'me' : 'them') });
+        const bubble = h('div', { class: 'msg-bubble' });
+        bubble.append(h('div', { class: 'msg-text', text: m.body }));
+        const meta = h('div', { class: 'msg-meta mono', text: fmtTimeStamp(m.created_at) });
+        if (m.from_me) row.append(meta, bubble); else row.append(bubble, meta);
+        box.append(row);
+      });
     }
-    let lastDay = '';
-    messages.forEach(function (m) {
-      const day = fmtDay(m.created_at);
-      if (day !== lastDay) {
-        box.append(h('div', { class: 'day-sep' }, h('span', { text: day })));
-        lastDay = day;
-      }
-      const row = h('div', { class: 'msg-row ' + (m.from_me ? 'me' : 'them') });
-      const bubble = h('div', { class: 'msg-bubble' });
-      bubble.append(h('div', { class: 'msg-text', text: m.body }));
-      const meta = h('div', { class: 'msg-meta mono', text: fmtClock(m.created_at) });
-      if (m.from_me) row.append(meta, bubble); else row.append(bubble, meta);
-      box.append(row);
-    });
+    if (blockedByMe || blockedByThem) {
+      box.append(h('div', {
+        class: 'thread-blocked' + (blockedByMe ? ' by-me' : ' by-them'),
+        role: 'status',
+        text: blockedByMe ? '시스템 메시지: 차단되었습니다' : '시스템 메시지: 상대방이 차단했습니다'
+      }));
+    }
   }
 
   function renderThread(root) {
@@ -4044,6 +4158,18 @@
     if (p.title) hinfo.append(h('div', { class: 'chat-title-line' }, titleBadge(p.title, 'sm')));
     if (p.is_ai) hinfo.append(h('div', { class: 'hint', text: '🤖 AI 페이스메이커 · 메시지를 보내면 공부 응원 답장이 자동으로 돌아옵니다. (재화 소모 없음)' }));
     head.append(hinfo);
+    const blockedByMe = !!ac.blockedByMe;
+    const blockedByThem = !!ac.blockedByThem;
+    const blocked = blockedByMe || blockedByThem;
+    if (!p.is_ai) {
+      const blkBtn = h('button', { class: 'btn ' + (blockedByMe ? 'ghost' : 'danger') + ' sm thread-block-btn', text: blockedByMe ? '차단 해제' : '차단' });
+      blkBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (blockedByMe) unblockUser(p);
+        else confirmBlockUser(p);
+      });
+      head.append(blkBtn);
+    }
     wrap.append(head);
 
     const box = h('div', { class: 'thread-messages', id: 'thread-messages' });
@@ -4051,13 +4177,14 @@
     else buildMessageNodes(box, ac.messages);
     wrap.append(box);
 
-    const composer = h('div', { class: 'thread-composer' });
-    const input = h('input', { class: 'input', type: 'text', maxlength: '300', placeholder: '메시지를 입력하세요', autocomplete: 'off', enterkeyhint: 'send' });
+    const composer = h('div', { class: 'thread-composer' + (blocked ? ' blocked' : '') });
+    const input = h('input', { class: 'input', type: 'text', maxlength: '300', placeholder: blocked ? (blockedByMe ? '차단된 상대입니다 — 메시지를 보낼 수 없습니다' : '상대방이 차단해 메시지를 보낼 수 없습니다') : '메시지를 입력하세요', autocomplete: 'off', enterkeyhint: 'send', disabled: blocked });
     const draft = State.chatDraft && State.chatDraft.peerId === p.id ? State.chatDraft.text : '';
     input.value = draft || '';
     input.addEventListener('input', function () { State.chatDraft = { peerId: p.id, text: input.value }; });
-    const sendBtn = h('button', { class: 'btn primary send-btn', text: '전송' });
+    const sendBtn = h('button', { class: 'btn primary send-btn', text: '전송', disabled: blocked });
     async function send() {
+      if (blocked) { toast('차단된 상대에게는 메시지를 보낼 수 없습니다.', 'warn'); return; }
       const text = input.value.trim();
       if (!text) return;
       sendBtn.disabled = true;
@@ -4230,7 +4357,7 @@
       row.append(h('div', { class: 'admin-msg-who', text: m.from_nickname + ' · ' + fmtChatTime(m.created_at) }));
       row.append(h('div', { class: 'admin-msg-bubble', text: m.body }));
       const meta = h('div', { class: 'admin-msg-meta' });
-      meta.append(h('span', { class: m.unread ? 'unread-mark' : '', text: m.unread ? '● 안 읽음' : ('읽음 ' + (m.read_at ? fmtClock(m.read_at) : '')) }));
+      meta.append(h('span', { class: m.unread ? 'unread-mark' : '', text: m.unread ? '● 안 읽음' : ('읽음 ' + (m.read_at ? fmtTimeStamp(m.read_at) : '')) }));
       row.append(meta);
       thread.append(row);
     });
