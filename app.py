@@ -5750,5 +5750,32 @@ def pwa_healthz():
     return jsonify(ok=True, service="godsaeng-academy-pwa")
 
 
+@app.get("/healthz-db")
+def pwa_healthz_db():
+    """임시 DB 진단 엔드포인트 (문제 해결 후 제거)."""
+    import traceback
+    out = {"use_remote": USE_REMOTE_DB, "schema_ready": _remote_schema_ready}
+    if REMOTE_DB_URL:
+        out["url_host"] = REMOTE_DB_URL.split("://", 1)[-1]
+        out["token_len"] = len(REMOTE_DB_TOKEN)
+    t0 = time.time()
+    try:
+        con = get_db()
+        out["get_db_s"] = round(time.time() - t0, 3)
+        t1 = time.time()
+        r = con.execute("SELECT 1 AS x").fetchone()
+        out["select1_s"] = round(time.time() - t1, 3)
+        out["x"] = r["x"] if r is not None else None
+        t2 = time.time()
+        r2 = con.execute("SELECT COUNT(*) AS c FROM users").fetchone()
+        out["count_s"] = round(time.time() - t2, 3)
+        out["users"] = r2["c"]
+        con.close()
+    except Exception as e:
+        out["error"] = repr(e)
+        out["trace"] = traceback.format_exc()[-1500:]
+    return jsonify(ok=True, **out)
+
+
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "5055")), debug=False)
