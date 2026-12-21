@@ -1,0 +1,22 @@
+# Render Blueprint 예시 — 갓생 아카데미 PWA
+# Render 대시보드 → Blueprints → New Blueprint Instance 로 이 저장소를 연결하면 사용할 수 있습니다.
+# 주의: disk는 유료 인스턴스에서만 붙습니다. 무료 티어로 테스트할 때는 disk 블록을 지우고
+#       DATA_DIR을 비우세요(재배포 시 SQLite 초기화될 수 있음).
+services:
+  - type: web
+    name: godsaeng-academy-pwa
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 60
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.3
+      - key: DATA_DIR
+        value: /var/data
+      - key: ADMIN_CODE
+        sync: false
+    disk:
+      name: godsaeng-data
+      mountPath: /var/data
+      sizeGB: 1
