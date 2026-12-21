@@ -187,6 +187,7 @@ ADVENTURE_BODY_MAX = 2000
 PET_GACHA_COST = 30
 PET_GIFT_COST = 30
 PET_SELL_REWARD = 15  # 펫 판매 보상 — 등급·종류와 상관없이 항상 +15 마석
+FREE_GACHA_WELCOME = 3  # v8: 가입 축하 무료 펫 뽑기 3회 (계정당 1회, 서버 DB 저장)
 
 # 6단계 실제 동물 기반 수집형 펫 (v4) — 등급이 높을수록 극악 확률 + 화려한 프레임
 PET_GRADES = [
@@ -526,6 +527,8 @@ CREATE TABLE IF NOT EXISTS users (
   photo_review_at REAL,
   xp INTEGER NOT NULL DEFAULT 0,
   mana INTEGER NOT NULL DEFAULT 0,
+  free_gacha_left INTEGER NOT NULL DEFAULT 0,
+  welcome_gacha_granted INTEGER NOT NULL DEFAULT 0,
   onboarded INTEGER NOT NULL DEFAULT 0,
   is_owner INTEGER NOT NULL DEFAULT 0,
   banned INTEGER NOT NULL DEFAULT 0,
@@ -768,6 +771,8 @@ def migrate_db(con):
         ("photo_reject_reason", "TEXT NOT NULL DEFAULT ''"),
         ("photo_review_at", "REAL"),
         ("mana", "INTEGER NOT NULL DEFAULT 0"),
+        ("free_gacha_left", "INTEGER NOT NULL DEFAULT 0"),
+        ("welcome_gacha_granted", "INTEGER NOT NULL DEFAULT 0"),
         ("ab_wisdom", "INTEGER NOT NULL DEFAULT 0"),
         ("ab_will", "INTEGER NOT NULL DEFAULT 0"),
         ("ab_vitality", "INTEGER NOT NULL DEFAULT 0"),
@@ -779,6 +784,15 @@ def migrate_db(con):
     for col, ddl in add_users:
         if col not in cols:
             con.execute("ALTER TABLE users ADD COLUMN %s %s" % (col, ddl))
+    # v8: 가입 축하 무료 펫 뽑기 3회 — 아직 못 받은 기존 입학 계정에도 1회만 지급한다 (welcome_gacha_granted 로 중복 지급 방지)
+    try:
+        con.execute(
+            "UPDATE users SET free_gacha_left = free_gacha_left + ?, welcome_gacha_granted = 1 "
+            "WHERE onboarded = 1 AND welcome_gacha_granted = 0",
+            (FREE_GACHA_WELCOME,),
+        )
+    except Exception:
+        pass
     # v4: 칭호 카탈로그 시딩 + 기존 유저 기본 칭호(알에서 깨어난 자 / 운영자 창조주) 부여
     try:
         for i, td in enumerate(TITLES):
@@ -1246,6 +1260,7 @@ def public_config():
         "avatar_counts": AVATAR_COUNTS,
         "pet": {
             "gacha_cost": PET_GACHA_COST,
+            "free_gacha_welcome": FREE_GACHA_WELCOME,
             "gift_cost": PET_GIFT_COST,
             "sell_reward": PET_SELL_REWARD,
             "grades": PET_GRADES,
@@ -2368,6 +2383,7 @@ def me_payload(con, row, owner):
             "photo_reject_reason": row["photo_reject_reason"] or "",
             "xp": int(row["xp"]),
             "mana": int(row["mana"] or 0),
+            "free_gacha_left": int(row["free_gacha_left"] or 0) if "free_gacha_left" in row.keys() else 0,
             "pet": equipped_pet,
             "grade": grade,
             "grade_title": GRADE_MAP[grade]["title"],
@@ -2395,6 +2411,7 @@ def me_payload(con, row, owner):
             "likes_given": len(liked_ids),
             "pets": len(pets),
             "mana": int(row["mana"] or 0),
+            "free_gacha_left": int(row["free_gacha_left"] or 0) if "free_gacha_left" in row.keys() else 0,
             "study_today_min": int(round(study_today_sec / 60.0)),
             "study_total_min": int(round(int(study_tot["s"] or 0) / 60.0)),
             "study_sessions": int(study_tot["c"] or 0),
@@ -2963,11 +2980,24 @@ def api_profile():
         if "use_photo" in data:
             approved_photo = updates["photo"] if "photo" in updates else row["photo"]
             updates["use_photo"] = 1 if (bool(data.get("use_photo")) and approved_photo) else 0
+        welcome_grant = False
         if data.get("onboarded"):
             updates["onboarded"] = 1
+            # v8: 처음 입학하는 계정에 가입 축하 무료 펫 뽑기 3회 지급 (계정당 1회 · 재지급 불가)
+            if not row["onboarded"] and not row["welcome_gacha_granted"]:
+                updates["free_gacha_left"] = int(row["free_gacha_left"] or 0) + FREE_GACHA_WELCOME
+                updates["welcome_gacha_granted"] = 1
+                welcome_grant = True
         if updates:
             cols = ", ".join("%s=?" % k for k in updates)
             con.execute("UPDATE users SET %s WHERE id=?" % cols, (*updates.values(), row["id"]))
+            con.commit()
+        if welcome_grant:
+            _pet_log(
+                con, row["id"], "mana_grant",
+                "🎉 입학 축하! 무료 펫 뽑기 %d회가 지급되었습니다." % FREE_GACHA_WELCOME,
+                amount=FREE_GACHA_WELCOME, read=True,
+            )
             con.commit()
         row = con.execute("SELECT * FROM users WHERE id=?", (row["id"],)).fetchone()
         payload = me_payload(con, row, owner)
@@ -4580,17 +4610,35 @@ def api_pets_gacha():
         if err:
             return err
         mana = int(row["mana"] or 0)
-        if mana < PET_GACHA_COST:
+        free_left = int(row["free_gacha_left"] or 0) if "free_gacha_left" in row.keys() else 0
+        use_free = free_left > 0
+        if not use_free and mana < PET_GACHA_COST:
             return err_json(
                 "not_enough_mana",
                 "마석이 부족합니다. 퀘스트를 완료해 마석을 모아 주세요. (필요 %d · 보유 %d)" % (PET_GACHA_COST, mana),
                 400, {"need": PET_GACHA_COST, "have": mana},
             )
+        if use_free:
+            # 무료 뽑기 횟수를 조건부로 1회 차감 — 동시 요청에도 중복 사용 불가
+            upd = con.execute(
+                "UPDATE users SET free_gacha_left = free_gacha_left - 1 WHERE id=? AND free_gacha_left > 0",
+                (row["id"],),
+            )
+            if getattr(upd, "rowcount", 1) == 0:
+                use_free = False
+                if mana < PET_GACHA_COST:
+                    return err_json(
+                        "not_enough_mana",
+                        "마석이 부족합니다. 퀘스트를 완료해 마석을 모아 주세요. (필요 %d · 보유 %d)" % (PET_GACHA_COST, mana),
+                        400, {"need": PET_GACHA_COST, "have": mana},
+                    )
+                con.execute("UPDATE users SET mana = mana - ? WHERE id=?", (PET_GACHA_COST, row["id"]))
+        else:
+            con.execute("UPDATE users SET mana = mana - ? WHERE id=?", (PET_GACHA_COST, row["id"]))
         grade_key = roll_pet_grade()
         grade = PET_GRADE_MAP.get(grade_key, PET_GRADES[0])
         species = roll_pet_species(grade_key)
         t = now_ts()
-        con.execute("UPDATE users SET mana = mana - ? WHERE id=?", (PET_GACHA_COST, row["id"]))
         cur = con.execute(
             "INSERT INTO pets (user_id, species, grade, source, from_user_id, obtained_at, equipped) "
             "VALUES (?,?,?,?,?,?,0)",
@@ -4600,16 +4648,21 @@ def api_pets_gacha():
         auto = _auto_equip_if_empty(con, row["id"], pid)
         pet_row = con.execute("SELECT * FROM pets WHERE id=?", (pid,)).fetchone()
         msg = "랜덤 펫 뽑기에서 [%s] %s 획득!" % (grade["name"], species["name"])
+        if use_free:
+            msg += " (가입 축하 무료 뽑기)"
         _pet_log(
             con, row["id"], "gacha",
-            msg + " (마석 -%d)" % PET_GACHA_COST,
-            pet_id=pid, species=species["key"], grade=grade_key, amount=-PET_GACHA_COST, t=t, read=True,
+            msg + (" (무료 뽑기 · 횟수 -1)" if use_free else " (마석 -%d)" % PET_GACHA_COST),
+            pet_id=pid, species=species["key"], grade=grade_key, amount=0 if use_free else -PET_GACHA_COST, t=t, read=True,
         )
         con.commit()
-        new_mana = int(con.execute("SELECT mana FROM users WHERE id=?", (row["id"],)).fetchone()["mana"])
+        fresh = con.execute("SELECT mana, free_gacha_left FROM users WHERE id=?", (row["id"],)).fetchone()
+        new_mana = int(fresh["mana"] or 0)
+        new_free = int(fresh["free_gacha_left"] or 0) if "free_gacha_left" in fresh.keys() else 0
         title_unlocks = evaluate_titles(con, row["id"])
         return jsonify(
-            ok=True, pet=pet_public(pet_row, con), mana=new_mana, cost=PET_GACHA_COST,
+            ok=True, pet=pet_public(pet_row, con), mana=new_mana, cost=(0 if use_free else PET_GACHA_COST),
+            used_free=use_free, free_gacha_left=new_free,
             auto_equipped=auto, message=msg, title_unlocks=title_unlocks,
         )
     finally:
