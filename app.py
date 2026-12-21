@@ -1,9 +1,16 @@
 # -*- coding: utf-8 -*-
-"""갓생 아카데미 — pure SQLite backend.
+"""갓생 아카데미 — SQLite / Turso(libSQL) backend.
 
-Only the Python standard library + Flask are used here.
+Only the Python standard library + Flask (and libsql only when a remote DB
+is configured) are used here.
 No internet access, no lookups on the user's accounts or files.
-Everything lives in one SQLite file inside DATA_DIR.
+
+저장소
+  · TURSO_DATABASE_URL(+TURSO_AUTH_TOKEN) 또는 DATABASE_URL(libsql://…)이
+    설정되어 있으면 Turso(libSQL) 원격 DB에 영구 저장한다. (Render 무료 서버
+    재배포·재시작에도 데이터 유지)
+  · 환경변수가 없으면(로컬 개발/테스트) 기존처럼 DATA_DIR/academy.sqlite3
+    SQLite 파일을 사용한다.
 """
 
 import base64
@@ -13,6 +20,8 @@ import os
 import random
 import re
 import sqlite3
+import sys
+import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 
@@ -33,6 +42,33 @@ try:
 except Exception:
     pass
 DB_PATH = os.path.join(DATA_DIR, "academy.sqlite3")
+
+
+# ---------------------------------------------------------------------------
+# 영구 저장 DB 선택
+#   원격 Turso(libSQL) URL이 있으면 원격 DB, 없으면 로컬 SQLite fallback.
+#   (Render 무료 서버는 파일 시스템이 휘발성이므로 원격 DB가 영구 저장소)
+# ---------------------------------------------------------------------------
+
+def _remote_db_url():
+    for key in ("TURSO_DATABASE_URL", "DATABASE_URL", "LIBSQL_URL"):
+        v = (os.environ.get(key) or "").strip()
+        if v and v.startswith(("libsql://", "turso://", "https://", "http://")):
+            return v
+    return ""
+
+
+def _remote_db_token():
+    for key in ("TURSO_AUTH_TOKEN", "LIBSQL_AUTH_TOKEN"):
+        v = (os.environ.get(key) or "").strip()
+        if v:
+            return v
+    return ""
+
+
+REMOTE_DB_URL = _remote_db_url()
+REMOTE_DB_TOKEN = _remote_db_token()
+USE_REMOTE_DB = bool(REMOTE_DB_URL)
 
 KST = timezone(timedelta(hours=9))
 
@@ -785,7 +821,147 @@ def migrate_db(con):
     con.commit()
 
 
+# ---------------------------------------------------------------------------
+# Turso(libSQL) 원격 DB 어댑터
+#   libsql(네이티브)은 row_factory를 제공하지 않으므로 sqlite3.Row/Connection과
+#   같은 인터페이스(row[0] · row["col"] · row.keys() · lastrowid · rowcount…)로
+#   감싸서, 기존 SQLite 코드(app.py 전체)를 수정 없이 그대로 동작시킨다.
+# ---------------------------------------------------------------------------
+
+class _Row:
+    """sqlite3.Row 호환 행 객체."""
+    __slots__ = ("_keys", "_values", "_index")
+
+    def __init__(self, keys, values):
+        self._keys = tuple(keys)
+        self._values = tuple(values)
+        self._index = {k: i for i, k in enumerate(self._keys)}
+
+    def keys(self):
+        return list(self._keys)
+
+    def __getitem__(self, key):
+        if isinstance(key, (int, slice)):
+            return self._values[key]
+        idx = self._index.get(key)
+        if idx is None:
+            raise IndexError("No item with that key")
+        return self._values[idx]
+
+    def __iter__(self):
+        return iter(self._values)
+
+    def __len__(self):
+        return len(self._values)
+
+    def __repr__(self):
+        return "Row(%r)" % (self._values,)
+
+
+class _RemoteCursor:
+    """libsql 커서를 sqlite3.Cursor처럼 감싼다 (행을 _Row로 변환)."""
+
+    def __init__(self, cur):
+        self._cur = cur
+        desc = getattr(cur, "description", None) or ()
+        self._cols = tuple(c[0] for c in desc)
+
+    @property
+    def description(self):
+        return self._cur.description
+
+    @property
+    def lastrowid(self):
+        return self._cur.lastrowid
+
+    @property
+    def rowcount(self):
+        return self._cur.rowcount
+
+    def _wrap(self, values):
+        return None if values is None else _Row(self._cols, values)
+
+    def fetchone(self):
+        return self._wrap(self._cur.fetchone())
+
+    def fetchmany(self, size=None):
+        rows = self._cur.fetchmany() if size is None else self._cur.fetchmany(size)
+        return [self._wrap(r) for r in rows]
+
+    def fetchall(self):
+        return [self._wrap(r) for r in self._cur.fetchall()]
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        r = self._cur.fetchone()
+        if r is None:
+            raise StopIteration
+        return self._wrap(r)
+
+    def close(self):
+        try:
+            self._cur.close()
+        except Exception:
+            pass
+
+
+class _RemoteConnection:
+    """libsql 원격 연결을 sqlite3.Connection처럼 감싼다."""
+
+    def __init__(self, con):
+        self._con = con
+
+    def execute(self, sql, parameters=()):
+        return _RemoteCursor(self._con.execute(sql, parameters))
+
+    def executemany(self, sql, seq_of_parameters):
+        return _RemoteCursor(self._con.executemany(sql, seq_of_parameters))
+
+    def executescript(self, sql_script):
+        return _RemoteCursor(self._con.executescript(sql_script))
+
+    def cursor(self):
+        return _RemoteCursor(self._con.cursor())
+
+    def commit(self):
+        self._con.commit()
+
+    def rollback(self):
+        self._con.rollback()
+
+    def close(self):
+        self._con.close()
+
+    @property
+    def in_transaction(self):
+        return self._con.in_transaction
+
+
+def _connect_remote():
+    import libsql  # 원격 모드에서만 필요 (requirements.txt에 포함)
+    return _RemoteConnection(
+        libsql.connect(database=REMOTE_DB_URL, auth_token=REMOTE_DB_TOKEN, timeout=20.0)
+    )
+
+
+_remote_schema_ready = False
+_remote_schema_lock = threading.Lock()
+
+
 def ensure_db():
+    global _remote_schema_ready
+    if USE_REMOTE_DB:
+        con = _connect_remote()
+        try:
+            con.executescript(SCHEMA)
+            con.commit()
+            migrate_db(con)
+            _remote_schema_ready = True
+        finally:
+            con.close()
+        return
     os.makedirs(DATA_DIR, exist_ok=True)
     con = sqlite3.connect(DB_PATH, timeout=20)
     try:
@@ -798,11 +974,20 @@ def ensure_db():
 
 try:
     ensure_db()
-except Exception:
-    pass
+except Exception as _e:
+    print("[db] ensure_db failed:", repr(_e), file=sys.stderr)
 
 
 def get_db():
+    if USE_REMOTE_DB:
+        if not _remote_schema_ready:
+            with _remote_schema_lock:
+                if not _remote_schema_ready:
+                    try:
+                        ensure_db()
+                    except Exception as _e:
+                        print("[db] ensure_db retry failed:", repr(_e), file=sys.stderr)
+        return _connect_remote()
     if not os.path.exists(DB_PATH):
         ensure_db()
     con = sqlite3.connect(DB_PATH, timeout=20)
