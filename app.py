@@ -5887,7 +5887,8 @@ def pwa_healthz_db():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "5055")), debug=False)# ---------------------------------------------------------------------------
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "5055")), debug=False)
+  # ---------------------------------------------------------------------------
 # Turso(libSQL) 원격 DB 어댑터 — 순수 파이썬 Hrana v2(HTTP /v2/pipeline)
 #   · 외부 네이티브 모듈 없이 표준 라이브러리(http.client)만 사용한다.
 #   · 프로세스당 HTTPS keep-alive 연결 1개를 공유(RLock)하고, 문장은 서버에서
@@ -6056,7 +6057,8 @@ def _hrana_post(payload):
                 _hr_conn = http.client.HTTPSConnection(host, 443, timeout=30)
             _hr_conn.request("POST", "/v2/pipeline", body=body, headers=headers)
             resp = _hr_conn.getresponse()
-            raw = resp.read()        except (http.client.HTTPException, OSError) as e:
+            raw = resp.read()        
+        except (http.client.HTTPException, OSError) as e:
             last_exc = e
             try:
                 if _hr_conn is not None:
