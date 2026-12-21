@@ -966,7 +966,7 @@
       if (opts.tag) titles.append(h('div', { class: 'sys-tag', text: '[ ' + opts.tag + ' ]' }));
       titles.append(h('h3', { class: 'sheet-title', text: String(title || '') }));
       head.append(titles);
-      if (!opts.noClose) head.append(h('button', { class: 'icon-btn sheet-close', 'aria-label': '닫기', onclick: function () { closeSheet(handle); } }, closeIcon()));
+      if (!opts.noClose) head.append(h('button', { class: 'icon-btn sheet-close', 'aria-label': '닫기', onclick: function () { closeSheet(handle); }, html: closeIcon() }));
       sheet.append(head);
     }
     const content = h('div', { class: 'sheet-body' });
