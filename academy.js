@@ -148,7 +148,9 @@
     world: null,
     meData: null,
     role: 'member',
-    tab: 'status',
+    tab: 'quests',
+    homeShowHistory: false,
+    tutStep: -1,
     offset: 0,
     chats: [],
     chatsLoaded: false,
@@ -1103,12 +1105,13 @@
     State.offline = false;
     const adminTabBtn = document.getElementById('tab-admin');
     if (adminTabBtn) adminTabBtn.hidden = State.role !== 'owner';
-    if (State.tab === 'admin' && State.role !== 'owner') State.tab = 'status';
+    if (State.tab === 'admin' && State.role !== 'owner') State.tab = 'quests';
     renderAll();
     if (!res.me.onboarded && !State.onboardShown) {
       State.onboardShown = true;
       setTimeout(function () { openEditor({ onboard: true }); }, 280);
     }
+    if (res.me.onboarded) setTimeout(maybeShowHomeTutorial, 650);
     if (res.penalty && res.penalty.active && res.penalty.at && State.lastPenaltyAt !== res.penalty.at) {
       State.lastPenaltyAt = res.penalty.at;
       setTimeout(function () {
@@ -1142,8 +1145,8 @@
       btn.addEventListener('click', function () { switchTab(btn.getAttribute('data-tab')); });
     });
     const brand = document.getElementById('brand-btn');
-    brand.addEventListener('click', function () { switchTab('status'); });
-    brand.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); switchTab('status'); } });
+    brand.addEventListener('click', function () { switchTab('quests'); });
+    brand.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); switchTab('quests'); } });
     document.getElementById('sync-btn').addEventListener('click', manualSync);
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') {
@@ -1179,14 +1182,20 @@
 
   function renderTabbar() {
     document.querySelectorAll('.tab-btn').forEach(function (btn) {
-      btn.classList.toggle('active', btn.getAttribute('data-tab') === State.tab);
+      const t = btn.getAttribute('data-tab');
+      const on = t === State.tab || (t === 'plaza' && State.tab === 'chat');
+      btn.classList.toggle('active', on);
     });
+    const unread = State.meData && State.meData.stats ? State.meData.stats.unread || 0 : 0;
     const badge = document.getElementById('chat-badge');
     if (badge) {
-      const unread = State.meData && State.meData.stats ? State.meData.stats.unread || 0 : 0;
       badge.hidden = unread <= 0;
       badge.textContent = unread > 99 ? '99+' : String(unread);
     }
+    document.querySelectorAll('.chat-sub-badge').forEach(function (b) {
+      b.hidden = unread <= 0;
+      b.textContent = unread > 99 ? '99+' : String(unread);
+    });
     const petBadge = document.getElementById('pet-badge');
     if (petBadge) {
       const gifts = State.meData && typeof State.meData.unread_gifts === 'number' ? State.meData.unread_gifts : 0;
@@ -1231,6 +1240,7 @@
     if (tab === 'study') { renderAll(); loadStudy(State.studyDate || null); return; }
     if ((tab === 'status' || tab === 'quests' || tab === 'pets') && State.meData) refreshMe().catch(function () {});
     renderAll();
+    if (tab === 'quests') setTimeout(maybeShowHomeTutorial, 500);
     try { window.scrollTo(0, 0); } catch (e) {}
   }
 
@@ -1594,6 +1604,32 @@
 
     grid.append(colL, colR);
     root.append(grid);
+
+    // ---------- 모험 일지 (v8: 공부 탭 → 내 정보 탭으로 이동)
+    const advLogs = (d.adventure_logs && Array.isArray(d.adventure_logs)) ? d.adventure_logs : [];
+    const advSec = h('section', { class: 'sec' });
+    advSec.append(h('h2', { class: 'sec-title', text: '모험 일지' }));
+    const advPanel = h('section', { class: 'sys' });
+    advPanel.append(sysHead('ADVENTURE LOG', '오늘의 모험을 기록해요 · ' + advLogs.length + '편'));
+    advPanel.append(h('div', { class: 'btn-row' }, h('button', { class: 'btn gold big', id: 'adv-add-btn', text: '📔 오늘의 모험 일지 쓰기', onclick: function () { openAdventureSheet(null); } })));
+    if (!advLogs.length) {
+      advPanel.append(h('div', { class: 'empty', text: '아직 모험 일지가 없습니다. 오늘 있었던 일, 공부한 내용, 기분을 자유롭게 남겨 보세요. [친구 공개]를 켜면 친구가 내 프로필에서 볼 수 있습니다.' }));
+    } else {
+      const alist = h('div', { class: 'profile-quests' });
+      advLogs.slice(0, 30).forEach(function (lg) { alist.append(advLogCard(lg, { readonly: false })); });
+      advPanel.append(alist);
+    }
+    advSec.append(advPanel);
+    root.append(advSec);
+
+    // ---------- 설정 · 안내 (약관·운영자 코드·후원 안내)
+    const setSec = h('section', { class: 'sys status-settings', id: 'status-settings' });
+    setSec.append(sysHead('SETTINGS', '약관 · 운영자 코드'));
+    setSec.append(h('div', { class: 'hint', text: '이용약관·개인정보처리방침·채팅 열람 고지·초상권 안내·펫 확률 공개표를 열고, 운영자(owner) 코드를 입력하면 운영국 탭이 열립니다.' }));
+    setSec.append(h('div', { class: 'btn-row' },
+      h('button', { type: 'button', class: 'btn ghost grow', id: 'status-legal-btn', text: '📜 약관 · 운영자 코드', onclick: function () { if (window.__openLegal) window.__openLegal('terms'); else { var lb = document.getElementById('legal-btn'); if (lb) lb.click(); } } }),
+      h('button', { type: 'button', class: 'btn ghost grow', text: '🎨 캐릭터 꾸미기', onclick: function () { openEditor({}); } })));
+    root.append(setSec);
   }
 
   function openTitleSheet() {
@@ -1658,56 +1694,247 @@
   }
 
   // ======================================================================
-  // QUESTS VIEW
+  // HOME (QUESTS) VIEW — v8 단순화 첫 화면
+  //   1) 한 줄 인사/상태  2) + 오늘 할 일 추가하기  3) 오늘 내 할 일 목록 & 완료 체크
   // ======================================================================
+  function inferHomeCategory(title) {
+    const t = String(title || '');
+    const rules = [
+      [/운동|스트레칭|러닝|런닝|조깅|헬스|산책|줄넘기|푸쉬업|윗몸|플랭크|요가/, 'exercise'],
+      [/독서|읽기|읽었|책\s*\d/, 'reading'],
+      [/청소|정리|설거지|빨래|분리수거|치우기|책상/, 'chores'],
+      [/그림|그리기|작곡|글쓰기|만들기|편집|디자인/, 'create'],
+      [/기상|물\s*\d|물\s*마시기|명상|일기|수면|취침|자기관리|양치|씻기|샤워/, 'self']
+    ];
+    for (let i = 0; i < rules.length; i++) if (rules[i][0].test(t)) return rules[i][1];
+    return 'study';
+  }
+
   function renderQuests() {
     const root = document.getElementById('view-quests');
     if (!root) return;
     clear(root);
     if (State.offline) { root.append(offlineNotice()); return; }
-    if (!State.meData) { root.append(loadingPanel('퀘스트 보드를 불러오는 중...')); return; }
-    const d = State.meData, st = d.stats, nowT = nowS();
+    if (!State.meData) { root.append(loadingPanel('오늘의 할 일을 불러오는 중...')); return; }
+    const d = State.meData, me = d.me, nowT = nowS();
+    const todayKey = dayKey(nowT);
 
-    const head = h('section', { class: 'sys' });
-    head.append(sysHead('QUEST BOARD', '오늘의 퀘스트'));
-    const sum = h('div', { class: 'q-summary' });
-    [['진행 중', st.active + '개'], ['오늘 XP', st.daily_xp + ' / ' + cfgDailyCap()], ['완료', st.completed + '개']].forEach(function (pair) {
-      const c = h('div', { class: 'sum-chip' });
-      c.append(h('span', { class: 'sc-l', text: pair[0] }));
-      c.append(h('span', { class: 'sc-v', text: pair[1] }));
-      sum.append(c);
+    // ---------- 1) 내 한 줄 인사/상태 (닉네임 · 등급 뱃지 · 보유 마석만 작고 깔끔하게)
+    const hello = h('section', { class: 'home-hello', id: 'home-hello' });
+    const greet = h('div', { class: 'hh-main' });
+    const gline = h('div', { class: 'hh-line' });
+    gline.append(gradeBadge(me.grade, gradeInfo(me.grade).title));
+    gline.append(h('b', { class: 'hh-name', text: '안녕, ' + me.nickname + '님!' }));
+    greet.append(gline);
+    greet.append(h('div', { class: 'hh-sub', text: '오늘도 하나씩 가볍게 해 보자고요 👊' }));
+    hello.append(greet);
+    const manaPill = h('div', { class: 'hh-mana', title: '보유 마석' });
+    manaPill.append(h('span', { class: 'hh-mana-ico', text: '💎' }));
+    manaPill.append(h('b', { class: 'hh-mana-num mono', text: fmtNum(me.mana || 0) }));
+    hello.append(manaPill);
+    root.append(hello);
+
+    // ---------- 2) + 오늘 할 일 추가하기
+    const addCard = h('section', { class: 'sys home-add-card', id: 'home-add-card' });
+    const addTitle = h('div', { class: 'home-add-title' });
+    addTitle.append(h('span', { class: 'ha-plus', text: '+' }));
+    addTitle.append(h('span', { text: '오늘 할 일 추가하기' }));
+    addCard.append(addTitle);
+    const form = h('form', { class: 'home-add-form', id: 'home-add-form', autocomplete: 'off' });
+    const input = h('input', {
+      type: 'text', class: 'input home-add-input', id: 'home-todo-input', maxlength: '60',
+      placeholder: '예: 수학 28번 풀기', 'aria-label': '오늘 할 일 입력', autocomplete: 'off'
     });
-    head.append(sum);
-    const dPct = Math.min(100, Math.round(st.daily_xp * 100 / Math.max(1, cfgDailyCap())));
-    head.append(h('div', { class: 'xpbar cyan' }, h('i', { style: 'width:' + dPct + '%' })));
-    head.append(h('div', { class: 'hint', text: '하루 XP 상한 ' + cfgDailyCap() + ' — 상한을 넘는 퀘스트는 기록만 남습니다. 완료 인증은 등록 후 최소 대기 시간이 지나야 가능합니다.' }));
-    head.append(h('div', { class: 'btn-row' }, h('button', { class: 'btn primary big', text: '＋ 새 퀘스트 등록', onclick: openQuestForm })));
-    root.append(head);
+    const addBtn = h('button', { type: 'submit', class: 'btn primary home-add-btn', id: 'home-todo-add', text: '추가' });
+    form.append(input, addBtn);
+    addCard.append(form);
+    const addErr = h('div', { class: 'hint warn home-add-err', id: 'home-add-err', text: '' });
+    addCard.append(addErr);
+    const midInfo = diffInfo('mid');
+    addCard.append(h('div', { class: 'home-add-hint', text: '적고 [추가]만 누르면 끝! ' + midInfo.name + ' 난이도 · 완료하면 +' + midInfo.xp + ' XP · 💎' + (midInfo.mana || 0) }));
 
+    // 빠른 추가 — 한 번만 눌러도 바로 등록
+    const routineList = ((State.cfg && Array.isArray(State.cfg.default_routines)) ? State.cfg.default_routines : FALLBACK_CONFIG.default_routines).slice(0, 4);
+    if (routineList.length) {
+      const quick = h('div', { class: 'home-quick' });
+      quick.append(h('span', { class: 'home-quick-label', text: '빠른 추가' }));
+      const chips = h('div', { class: 'home-quick-chips' });
+      routineList.forEach(function (r) {
+        const cat = catOf(r.category);
+        const b = h('button', { type: 'button', class: 'chip home-quick-chip', dataset: { routine: r.key || r.title }, text: cat.icon + ' ' + r.title });
+        b.addEventListener('click', function () { quickAddRoutine(r, b); });
+        chips.append(b);
+      });
+      quick.append(chips);
+      addCard.append(quick);
+    }
+    const moreBtn = h('button', { type: 'button', class: 'home-more-link', id: 'home-more-btn', text: '난이도·시간 직접 설정 →', onclick: function () { openQuestForm(); } });
+    addCard.append(h('div', { class: 'home-more-row' }, moreBtn));
+    let adding = false;
+    form.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      if (adding) return;
+      const title = input.value.trim();
+      addErr.textContent = '';
+      if (title.length < 2) { addErr.textContent = '할 일을 2글자 이상 적어 주세요. 예) 수학 28번 풀기'; try { input.focus(); } catch (err) {} return; }
+      if (title.length > 60) { addErr.textContent = '60자 이하로 적어 주세요.'; return; }
+      adding = true;
+      addBtn.disabled = true; addBtn.textContent = '추가 중...';
+      const res = await api('POST', 'api/quests', {
+        title: title, category: inferHomeCategory(title), difficulty: 'mid', limit_min: 30, goal_type: 'normal'
+      });
+      adding = false;
+      addBtn.disabled = false; addBtn.textContent = '추가';
+      if (!res.ok) { addErr.textContent = res.message || '할 일을 추가하지 못했습니다.'; return; }
+      input.value = '';
+      toast('[추가 완료] “' + res.quest.title + '” — ' + fmtDur(res.quest.min_wait_sec) + ' 뒤부터 완료할 수 있어요!', 'ok');
+      await refreshMe();
+      if (State.tutStep === 0) tutGo(1);
+    });
+    root.append(addCard);
+
+    // ---------- 3) 오늘 내 할 일 목록 & 완료 체크
     const active = (d.quests || []).filter(function (q) { return q.status === 'active' && q.due_at > nowT; })
       .sort(function (a, b) { return a.due_at - b.due_at; });
-    const actSec = h('section', { class: 'sec' });
-    actSec.append(h('h2', { class: 'sec-title', text: '진행 중 · ' + active.length }));
+    const doneToday = (d.quests || []).filter(function (q) { return q.status === 'completed' && q.completed_at && dayKey(q.completed_at) === todayKey; })
+      .sort(function (a, b) { return (b.completed_at || 0) - (a.completed_at || 0); });
+    const todos = h('section', { class: 'home-todos', id: 'home-todos' });
+    const todosHead = h('div', { class: 'home-todos-head' });
+    todosHead.append(h('h2', { class: 'home-todos-title', text: '오늘 내 할 일' }));
+    todosHead.append(h('span', { class: 'home-todos-count', text: active.length ? (active.length + '개 남음') : (doneToday.length ? '모두 완료!' : '') }));
+    todos.append(todosHead);
     if (!active.length) {
-      actSec.append(h('div', { class: 'sys empty-panel', text: '진행 중인 퀘스트가 없습니다. 새 퀘스트를 등록해 각성하세요.' }));
+      const emptyBox = h('div', { class: 'home-empty' });
+      if (doneToday.length) {
+        emptyBox.append(h('div', { class: 'home-empty-ico', text: '🎉' }));
+        emptyBox.append(h('div', { class: 'home-empty-main', text: '오늘 할 일을 모두 끝냈어요!' }));
+        emptyBox.append(h('div', { class: 'home-empty-sub', text: '내일 새 할 일을 추가해 보세요.' }));
+      } else {
+        emptyBox.append(h('div', { class: 'home-empty-ico', text: '📝' }));
+        emptyBox.append(h('div', { class: 'home-empty-main', text: '아직 오늘 할 일이 없어요' }));
+        emptyBox.append(h('div', { class: 'home-empty-sub', text: '위 칸에 할 일을 적고 [추가]를 눌러 보세요.' }));
+      }
+      todos.append(emptyBox);
     } else {
-      const qg = h('div', { class: 'quest-grid' });
-      active.forEach(function (q) { qg.append(questCard(q, nowT)); });
-      actSec.append(qg);
+      const list = h('div', { class: 'home-todo-list' });
+      active.forEach(function (q) { list.append(homeTodoRow(q, nowT)); });
+      todos.append(list);
     }
-    root.append(actSec);
+    if (doneToday.length) {
+      const doneHead = h('div', { class: 'home-done-head' });
+      doneHead.append(h('span', { class: 'home-done-title', text: '오늘 완료한 할 일' }));
+      doneHead.append(h('span', { class: 'home-done-count mono', text: doneToday.length + '개' }));
+      todos.append(doneHead);
+      const dl = h('div', { class: 'home-done-list' });
+      doneToday.forEach(function (q) { dl.append(homeDoneRow(q)); });
+      todos.append(dl);
+    }
+    root.append(todos);
 
-    const hist = (d.quests || []).filter(function (q) { return !(q.status === 'active' && q.due_at > nowT); })
-      .sort(function (a, b) { return (b.completed_at || b.due_at || b.created_at) - (a.completed_at || a.due_at || a.created_at); });
-    const histSec = h('section', { class: 'sec' });
-    histSec.append(h('h2', { class: 'sec-title', text: '기록 · ' + hist.length }));
-    if (!hist.length) histSec.append(h('div', { class: 'sys empty-panel', text: '완료한 퀘스트 기록이 여기에 쌓입니다.' }));
-    else {
-      const hg = h('div', { class: 'quest-grid' });
-      hist.slice(0, 40).forEach(function (q) { hg.append(questHistoryCard(q)); });
-      histSec.append(hg);
+    // 지난 할 일 (만료·취소·무효·이전 완료) — 접어 두기
+    const history = (d.quests || []).filter(function (q) {
+      return !(q.status === 'active' && q.due_at > nowT) && !(q.status === 'completed' && q.completed_at && dayKey(q.completed_at) === todayKey);
+    }).sort(function (a, b) { return (b.completed_at || b.due_at || b.created_at) - (a.completed_at || a.due_at || a.created_at); });
+    if (history.length) {
+      const histWrap = h('section', { class: 'home-hist' });
+      const toggle = h('button', {
+        type: 'button', class: 'home-hist-toggle', id: 'home-hist-toggle',
+        'aria-expanded': State.homeShowHistory ? 'true' : 'false',
+        text: (State.homeShowHistory ? '▾ ' : '▸ ') + '지난 할 일 보기 · ' + history.length + '개'
+      });
+      toggle.addEventListener('click', function () { State.homeShowHistory = !State.homeShowHistory; renderQuests(); });
+      histWrap.append(toggle);
+      if (State.homeShowHistory) {
+        const hl = h('div', { class: 'home-hist-list' });
+        history.slice(0, 40).forEach(function (q) {
+          const stt = QUEST_STATUS[q.status] || { label: q.status, cls: 'off' };
+          const row = h('div', { class: 'home-hist-row' });
+          row.append(h('span', { class: 'home-hist-title' + (q.status === 'completed' ? '' : ' dim'), text: q.title }));
+          row.append(h('span', { class: 'pill ' + stt.cls, text: stt.label }));
+          if (q.status === 'completed') row.append(h('span', { class: 'home-hist-reward mono', text: '+' + q.xp_awarded + ' XP · 💎' + (q.mana_awarded || 0) }));
+          hl.append(row);
+        });
+        histWrap.append(hl);
+      }
+      root.append(histWrap);
     }
-    root.append(histSec);
+
+    if (State.tutStep >= 0) tutLayout();
+  }
+
+  function homeTodoRow(q, nowT) {
+    const cat = catOf(q.category);
+    const dinfo = diffInfo(q.difficulty);
+    const unlocked = nowT >= q.unlock_at;
+    const expired = nowT >= q.due_at;
+    const mana = q.mana_reward != null ? q.mana_reward : (dinfo.mana || 0);
+    const row = h('article', { class: 'sys quest-card home-todo' + (unlocked && !expired ? ' is-ready' : ''), dataset: { qid: String(q.id) } });
+
+    // 체크(완료) 버튼 — 누르면 마석 + 경험치 획득
+    const check = h('button', {
+      type: 'button', class: 'home-check' + (unlocked ? ' ready' : ''),
+      'data-complete': String(q.id), disabled: !unlocked,
+      'aria-label': unlocked ? (q.title + ' 완료하기') : (q.title + ' 인증 대기 중')
+    });
+    check.append(h('span', { class: 'home-check-mark', text: unlocked ? '✓' : '⏳' }));
+    check.addEventListener('click', function () { if (nowS() >= q.unlock_at) openCompleteSheet(q); else toast('아직 인증할 수 없습니다. 최소 대기 시간이 지나야 합니다.', 'warn'); });
+    row.append(check);
+
+    const mid = h('div', { class: 'home-todo-mid' });
+    mid.append(h('div', { class: 'home-todo-title', text: q.title }));
+    const meta = h('div', { class: 'home-todo-meta' });
+    meta.append(h('span', { class: 'home-todo-cat', text: cat.icon + ' ' + cat.name }));
+    meta.append(h('span', { class: 'home-reward home-reward-xp', text: '+' + q.xp + ' XP' }));
+    meta.append(h('span', { class: 'home-reward home-reward-mana', text: '💎 +' + mana }));
+    mid.append(meta);
+
+    const stateLine = h('div', { class: 'home-todo-state-line' });
+    stateLine.append(h('span', { class: 'pill ' + (expired ? 'off' : (unlocked ? 'on' : 'lock')), text: expired ? '제한시간 초과' : (unlocked ? '완료 가능!' : '대기 중') }));
+    if (!expired) {
+      const stateEl = h('span', {
+        class: 'home-todo-state mono' + (unlocked ? ' ok' : ' lock'),
+        dataset: { until: String(unlocked ? q.due_at : q.unlock_at), qid: String(q.id), zero: '0' }
+      });
+      if (unlocked) { stateEl.dataset.kind = 'due'; stateEl.textContent = '남은 시간 ' + fmtCountdown(q.due_at - nowT); }
+      else { stateEl.textContent = '인증 가능까지 ' + fmtCountdown(q.unlock_at - nowT); }
+      stateLine.append(stateEl);
+    }
+    mid.append(stateLine);
+    if (!expired && !unlocked) {
+      const pct = Math.min(100, 100 * Math.max(0, nowT - q.created_at) / Math.max(1, q.min_wait_sec));
+      mid.append(h('div', { class: 'home-todo-progress' }, h('i', { dataset: { unlockBar: '1', qid: String(q.id), start: String(q.created_at), total: String(q.min_wait_sec) }, style: 'width:' + pct + '%' })));
+    }
+    row.append(mid);
+
+    const cancel = h('button', { type: 'button', class: 'home-todo-cancel', 'aria-label': q.title + ' 취소', title: '할 일 취소', text: '✕', onclick: function () { confirmCancelQuest(q); } });
+    row.append(cancel);
+    return row;
+  }
+
+  function homeDoneRow(q) {
+    const row = h('div', { class: 'home-done-row' });
+    row.append(h('span', { class: 'home-done-check', text: '✓' }));
+    const mid = h('div', { class: 'home-done-mid' });
+    mid.append(h('div', { class: 'home-done-name', text: q.title }));
+    let sub = fmtTimeStamp(q.completed_at) + ' 완료';
+    if (q.reflection) sub += ' · “' + q.reflection + '”';
+    mid.append(h('div', { class: 'home-done-sub', text: sub }));
+    row.append(mid);
+    const rw = h('div', { class: 'home-done-reward mono' });
+    rw.append(h('span', { class: 'home-reward home-reward-xp', text: '+' + (q.xp_awarded || 0) + ' XP' }));
+    rw.append(h('span', { class: 'home-reward home-reward-mana', text: '💎 +' + (q.mana_awarded || 0) }));
+    row.append(rw);
+    return row;
+  }
+
+  async function quickAddRoutine(r, btn) {
+    if (btn) btn.disabled = true;
+    const res = await api('POST', 'api/quests', { title: r.title, category: r.category, difficulty: r.difficulty, limit_min: r.limit_min, goal_type: 'normal' });
+    if (btn) btn.disabled = false;
+    if (!res.ok) { toast(res.message || '바로 추가하지 못했습니다.', 'warn'); return; }
+    toast('[추가 완료] “' + res.quest.title + '” — ' + fmtDur(res.quest.min_wait_sec) + ' 뒤부터 완료할 수 있어요!', 'ok');
+    await refreshMe();
+    if (State.tutStep === 0) tutGo(1);
   }
 
   function questCard(q, nowT) {
@@ -1819,7 +2046,7 @@
         }
       } else if (rem > 0) {
         el.textContent = '인증 가능까지 ' + fmtCountdown(rem);
-        const bar = document.querySelector('[data-unlock-bar][data-start="' + el.dataset.qid + '"]');
+        const bar = document.querySelector('[data-unlock-bar][data-qid="' + el.dataset.qid + '"]');
         if (bar) {
           const start = parseFloat(bar.dataset.start), total = parseFloat(bar.dataset.total);
           bar.style.width = Math.min(100, Math.max(0, 100 * (nowT - start) / Math.max(1, total))) + '%';
@@ -1830,12 +2057,16 @@
         el.classList.remove('lock');
         el.classList.add('ok');
         const btn = document.querySelector('[data-complete="' + el.dataset.qid + '"]');
-        if (btn) { btn.disabled = false; btn.classList.add('ready'); btn.textContent = '⚔ 인증 완료'; }
+        if (btn) {
+          btn.disabled = false; btn.classList.add('ready');
+          if (btn.classList.contains('home-check')) { btn.textContent = '✓'; btn.setAttribute('aria-label', '할 일 완료하기'); }
+          else btn.textContent = '⚔ 인증 완료';
+        }
         const card = el.closest('.quest-card');
         if (card) {
           card.classList.add('is-ready');
           const pill = card.querySelector('.pill.lock');
-          if (pill) { pill.className = 'pill on'; pill.textContent = '인증 가능'; }
+          if (pill) { pill.className = 'pill on'; pill.textContent = '완료 가능!'; }
           const bar = card.querySelector('.xpbar');
           if (bar) bar.classList.add('green');
         }
@@ -2107,6 +2338,12 @@
     qinfo.append(h('div', { class: 'q-meta', text: cmeta }));
     qinfo.append(h('div', { class: 'q-meta', text: '완료 보상: +' + q.xp + ' XP (기본) · 💎' + (q.mana_reward != null ? q.mana_reward : (diffInfo(q.difficulty).mana || 0)) + ' 마석' }));
     wrap.append(qinfo);
+
+    // v8: 완료하면 돌려받는 마석·경험치를 맨 위에 크게 표시
+    const rewardBox = h('div', { class: 'complete-reward', id: 'complete-reward' });
+    rewardBox.append(h('span', { class: 'cr-ico', text: '🎁' }));
+    rewardBox.append(h('span', { text: '완료하면 💎' + (q.mana_reward != null ? q.mana_reward : (diffInfo(q.difficulty).mana || 0)) + ' 마석 + 경험치 ' + q.xp + ' XP 획득!' }));
+    wrap.append(rewardBox);
 
     wrap.append(h('label', { class: 'field-label', text: '한 줄 인증 · 소감 (필수)' }));
     const ta = h('textarea', { class: 'textarea', id: 'complete-reflection', maxlength: '120', rows: '3', placeholder: '예: 28번 예시문항 끝까지 풀었고 틀린 2개 오답노트 정리함' });
@@ -2409,7 +2646,6 @@
     dateNav.append(dateInput, todayBtn);
     sumSec.append(dateNav);
     sumSec.append(h('div', { class: 'hint', text: '날짜를 바꾸면 그 날의 학습 세션과 목표 달성률을 봅니다. 모든 날짜는 Asia/Seoul 기준입니다.' }));
-    root.append(sumSec);
 
     // ---------- subjects
     const subjSec = h('section', { class: 'sys' });
@@ -2422,6 +2658,8 @@
       subjSec.append(grid);
     }
     subjSec.append(h('div', { class: 'btn-row' }, h('button', { class: 'btn primary grow', id: 'subject-add-btn', text: '＋ 과목 추가', onclick: function () { openSubjectSheet(null); } })));
+    // v8: 스톱워치 → 과목 → 요약 순서로 배치해 처음 쓸 때 바로 과목을 고를 수 있게 정리
+    root.append(subjSec, sumSec);
 
     // ---------- week chart + month heat
     const chartSec = h('section', { class: 'sys' });
@@ -2487,29 +2725,13 @@
     const grid = h('div', { class: 'study-grid' });
     const colL = h('div', { class: 'col' });
     const colR = h('div', { class: 'col' });
-    colL.append(subjSec);
+    // v8: subjSec 는 위에서 이미 root 에 배치됨 (스톱워치 → 과목 → 요약)
     colL.append(chartSec);
     colR.append(sessSec);
     colR.append(notesSec);
     grid.append(colL, colR);
     root.append(grid);
-
-    // ---------- adventure logs
-    const advLogs = (State.meData && Array.isArray(State.meData.adventure_logs)) ? State.meData.adventure_logs : [];
-    const advSec = h('section', { class: 'sec' });
-    advSec.append(h('h2', { class: 'sec-title', text: '모험 일지' }));
-    const advPanel = h('section', { class: 'sys' });
-    advPanel.append(sysHead('ADVENTURE LOG', '오늘의 모험을 기록해요 · ' + advLogs.length + '편'));
-    advPanel.append(h('div', { class: 'btn-row' }, h('button', { class: 'btn gold big', id: 'adv-add-btn', text: '📔 오늘의 모험 일지 쓰기', onclick: function () { openAdventureSheet(null); } })));
-    if (!advLogs.length) {
-      advPanel.append(h('div', { class: 'empty', text: '아직 모험 일지가 없습니다. 오늘 있었던 일, 공부한 내용, 기분을 자유롭게 남겨 보세요. [친구 공개]를 켜면 친구가 내 프로필에서 볼 수 있습니다.' }));
-    } else {
-      const list = h('div', { class: 'profile-quests' });
-      advLogs.slice(0, 30).forEach(function (lg) { list.append(advLogCard(lg, { readonly: false })); });
-      advPanel.append(list);
-    }
-    advSec.append(advPanel);
-    root.append(advSec);
+    // v8: 모험 일지는 '내 정보' 탭으로 이동했습니다.
   }
 
   function subjectCard(s, d) {
@@ -2987,6 +3209,25 @@
     return res;
   }
 
+  function studySubnav(activeKey) {
+    const unread = State.meData && State.meData.stats ? State.meData.stats.unread || 0 : 0;
+    const nav = h('div', { class: 'study-subnav', role: 'tablist', 'aria-label': '스터디 메뉴' });
+    const b1 = h('button', {
+      type: 'button', class: 'study-subnav-btn' + (activeKey === 'plaza' ? ' on' : ''),
+      role: 'tab', 'aria-selected': activeKey === 'plaza' ? 'true' : 'false', dataset: { sub: 'plaza' },
+      text: '👥 스터디원', onclick: function () { switchTab('plaza'); }
+    });
+    const b2 = h('button', {
+      type: 'button', class: 'study-subnav-btn' + (activeKey === 'chat' ? ' on' : ''),
+      role: 'tab', 'aria-selected': activeKey === 'chat' ? 'true' : 'false', dataset: { sub: 'chat' },
+      onclick: function () { switchTab('chat'); }
+    });
+    b2.append(h('span', { text: '💬 채팅' }));
+    b2.append(h('span', { class: 'badge chat-sub-badge', hidden: unread <= 0, text: unread > 99 ? '99+' : String(unread) }));
+    nav.append(b1, b2);
+    return nav;
+  }
+
   function renderPlaza() {
     const root = document.getElementById('view-plaza');
     if (!root) return;
@@ -2995,6 +3236,7 @@
     let selPos = null;
     if (hadFocus) { try { selPos = prevActive.selectionStart; } catch (e) {} }
     clear(root);
+    root.append(studySubnav('plaza'));
     const users = State.plaza || [];
     const studyingN = users.filter(function (u) { return u.study && u.study.studying; }).length;
     const todayN = users.filter(function (u) { return u.study && (u.study.today_sec || 0) > 0; }).length;
@@ -3531,9 +3773,10 @@
     const pet = cfgPet();
     const pets = d.pets || [];
     const equipped = me.pet;
+    const freeLeft = typeof me.free_gacha_left === 'number' ? me.free_gacha_left : 0;
 
     const head = h('section', { class: 'sys pet-head' });
-    head.append(sysHead('PET LAB', '보유 마석 ' + fmtNum(me.mana || 0) + ' 💎'));
+    head.append(sysHead('PET LAB', '보유 마석 ' + fmtNum(me.mana || 0) + ' 💎' + (freeLeft > 0 ? ' · 무료 뽑기 ' + freeLeft + '회' : '')));
     const eqBox = h('div', { class: 'pet-equipped' + (equipped ? ' pg-' + equipped.grade : ' empty') });
     if (equipped) {
       eqBox.append(petMiniEl(equipped, 64));
@@ -3550,20 +3793,27 @@
     head.append(eqBox);
 
     const cost = pet.gacha_cost || 30;
-    const canGacha = (me.mana || 0) >= cost;
-    const gachaBtn = h('button', { class: 'btn gold big gacha-btn', disabled: !canGacha, text: '🎲 랜덤 펫 뽑기 · ' + cost + ' 💎' });
+    const canGacha = freeLeft > 0 || (me.mana || 0) >= cost;
+    const gachaIdleLabel = freeLeft > 0 ? ('🎁 무료 랜덤 펫 뽑기 · ' + freeLeft + '회 남음') : ('🎲 랜덤 펫 뽑기 · ' + cost + ' 💎');
+    const gachaBtn = h('button', { class: 'btn gold big gacha-btn', id: 'pet-gacha-btn', disabled: !canGacha, text: gachaIdleLabel });
     gachaBtn.addEventListener('click', async function () {
       if (gachaBtn.disabled) return;
       gachaBtn.disabled = true; gachaBtn.textContent = '소환 중...';
       const res = await api('POST', 'api/pets/gacha', {});
-      gachaBtn.disabled = false; gachaBtn.textContent = '🎲 랜덤 펫 뽑기 · ' + cost + ' 💎';
+      gachaBtn.disabled = false; gachaBtn.textContent = gachaIdleLabel;
       if (!res.ok) { toast(res.message || '펫을 뽑지 못했습니다.', 'warn'); return; }
       playGachaFx(res, 'gacha');
+      if (res.message) toast(res.message, 'ok');
       await refreshMe();
     });
+    if (freeLeft > 0) {
+      head.append(h('div', { class: 'free-gacha-banner', id: 'free-gacha-banner' },
+        h('span', { class: 'fgb-ico', text: '🎉' }),
+        h('span', { text: '가입 축하 무료 펫 뽑기 ' + freeLeft + '회가 남아 있어요! 마석 없이 바로 뽑아보세요. (무료 횟수를 다 쓰면 마석 ' + cost + '개로 뽑습니다)' })));
+    }
     head.append(h('div', { class: 'gacha-panel' },
       gachaBtn,
-      h('div', { class: 'hint', text: canGacha ? '마석 ' + cost + '개를 써서 흔함~신화 6단계 중 무작위 등급의 실제 동물 펫 1마리를 소환합니다. 퀘스트·학습을 완료하면 장착 중인 펫도 경험치를 얻어 함께 자랍니다.' : '마석이 부족합니다 (보유 ' + fmtNum(me.mana || 0) + ' / 필요 ' + cost + '). 퀘스트를 완료하면 난이도별 마석을 받습니다 (하 10 · 중 25 · 상 45 · 극한 70).' })));
+      h('div', { class: 'hint', text: canGacha ? (freeLeft > 0 ? '무료 뽑기 ' + freeLeft + '회가 남아 있어 마석이 차감되지 않아요. 퀘스트·학습을 완료하면 장착 중인 펫도 경험치를 얻어 함께 자랍니다.' : '마석 ' + cost + '개를 써서 흔함~신화 6단계 중 무작위 등급의 실제 동물 펫 1마리를 소환합니다. 퀘스트·학습을 완료하면 장착 중인 펫도 경험치를 얻어 함께 자랍니다.') : '마석이 부족합니다 (보유 ' + fmtNum(me.mana || 0) + ' / 필요 ' + cost + '). 퀘스트를 완료하면 난이도별 마석을 받습니다 (하 10 · 중 25 · 상 45 · 극한 70).' })));
 
     const odds = h('div', { class: 'odds-list' });
     petGrades().forEach(function (g) {
@@ -3944,6 +4194,9 @@
       note = res.auto_equipped ? '[SYSTEM] 첫 펫이 자동으로 장착되었습니다!' : '[SYSTEM] 인벤토리에 추가되었습니다.';
     }
     result.append(h('div', { class: 'g-note', text: note }));
+    if (mode === 'gacha' && res.used_free) {
+      result.append(h('div', { class: 'g-note g-free-note', text: '🎁 가입 축하 무료 뽑기 사용 · 남은 무료 뽑기 ' + (typeof res.free_gacha_left === 'number' ? res.free_gacha_left + '회' : '0회') }));
+    }
     box.append(result);
     box.append(h('div', { class: 'g-tap', text: '탭하여 닫기' }));
     fx.append(box);
@@ -3986,9 +4239,10 @@
     const root = document.getElementById('view-chat');
     if (!root) return;
     clear(root);
-    if (State.offline) { root.append(offlineNotice()); return; }
-    if (!State.meData) { root.append(loadingPanel('채팅을 불러오는 중...')); return; }
+    if (State.offline) { root.append(studySubnav('chat')); root.append(offlineNotice()); return; }
+    if (!State.meData) { root.append(studySubnav('chat')); root.append(loadingPanel('채팅을 불러오는 중...')); return; }
     if (State.activeChat) { renderThread(root); return; }
+    root.append(studySubnav('chat'));
 
     const head = h('section', { class: 'sys' });
     head.append(sysHead('PRIVATE CHAT', State.role === 'owner' ? '운영자 — 누구와도 1:1 대화' : '친구 · 운영국'));
@@ -5300,6 +5554,182 @@
       else toast(opts.onboard ? '[ 시스템 ] 갓생 아카데미 입학 완료! 첫 퀘스트를 등록해 보세요.' : '캐릭터가 저장되었습니다.', 'ok');
       if (opts.onboard) switchTab('quests');
     });
+  }
+
+  // ======================================================================
+  // First-visit 5-step home tutorial (v8)
+  //   처음 접속한 사람에게 딱 한 번 뜨는 가이드 말풍선 · localStorage 에 완료 기록
+  // ======================================================================
+  const TUT_KEY = 'gsa_home_tutorial_v1';
+  function tutIsDone() { try { return localStorage.getItem(TUT_KEY) === 'done'; } catch (e) { return true; } }
+  function tutMarkDone() { try { localStorage.setItem(TUT_KEY, 'done'); } catch (e) {} }
+
+  function tutSteps() {
+    const me = State.meData && State.meData.me ? State.meData.me : null;
+    const freeLeft = me && typeof me.free_gacha_left === 'number' ? me.free_gacha_left : 0;
+    const petText = freeLeft > 0
+      ? ('지금 무료 펫 뽑기 ' + freeLeft + '번이 기다리고 있어요! 0.001% 신화 펫에 도전해 보세요!')
+      : '모은 마석으로 0.001% 신화 펫을 뽑아보세요!';
+    return [
+      { target: '#home-add-card', emoji: '✏️', title: '오늘 할 일 추가', text: '여기에 오늘 할 일을 적고 추가해 보세요!', btn: '다음' },
+      { target: '#home-todos', emoji: '💎', title: '완료 & 마석', text: '할 일을 끝내면 마석과 경험치가 쌓여요!', btn: '다음' },
+      { target: '#tab-study', emoji: '⏱', title: '공부 스톱워치', text: '과목별 공부 시간을 재면 5대 능력치가 올라요!', btn: '다음' },
+      { target: '#tab-pets', emoji: '🐾', title: '내 펫 뽑기', text: petText, btn: '다음' },
+      { target: '#tab-plaza', emoji: '🤝', title: '스터디', text: '같이 공부하는 친구들에게 좋아요나 친구 요청을 보내보세요!', btn: '시작하기' }
+    ];
+  }
+
+  function closeHomeTutorial(markDone, quiet) {
+    const root = document.getElementById('tutorial-root');
+    if (root) root.remove();
+    const a2hs = document.getElementById('a2hs-banner');
+    if (a2hs) a2hs.style.display = '';
+    window.removeEventListener('resize', tutLayout);
+    window.removeEventListener('scroll', tutLayout, true);
+    State.tutStep = -1;
+    if (markDone) tutMarkDone();
+    if (!quiet) toast('[ 시스템 ] 준비 완료! 이제 할 일을 적고 시작해 보세요 🎉', 'ok');
+  }
+
+  function tutGo(step) {
+    const steps = tutSteps();
+    if (step < 0) step = 0;
+    if (step >= steps.length) { closeHomeTutorial(true); return; }
+    State.tutStep = step;
+    buildHomeTutorial(step);
+  }
+
+  function maybeShowHomeTutorial() {
+    if (State.banned || State.offline) return;
+    if (!State.meData || !State.meData.me || !State.meData.me.onboarded) return;
+    if (tutIsDone() || State.tutStep >= 0) return;
+    if (document.getElementById('tutorial-root')) return;
+    if (document.getElementById('banned-screen')) return;
+    if (State.sheets && State.sheets.length) { setTimeout(maybeShowHomeTutorial, 900); return; }
+    if (State.tab !== 'quests') return;
+    if (document.getElementById('sheet-root') && document.getElementById('sheet-root').querySelector('.sheet')) { setTimeout(maybeShowHomeTutorial, 900); return; }
+    State.tutStep = 0;
+    buildHomeTutorial(0);
+  }
+
+  function buildHomeTutorial(step) {
+    let root = document.getElementById('tutorial-root');
+    const steps = tutSteps();
+    const st = steps[step] || steps[0];
+    if (!root) {
+      root = h('div', { id: 'tutorial-root', class: 'tut-root', role: 'dialog', 'aria-modal': 'true', 'aria-label': '처음 사용 안내' });
+      root.append(
+        h('div', { class: 'tut-block tut-block-top' }),
+        h('div', { class: 'tut-block tut-block-bottom' }),
+        h('div', { class: 'tut-block tut-block-left' }),
+        h('div', { class: 'tut-block tut-block-right' }),
+        h('div', { class: 'tut-spot', 'aria-hidden': 'true' })
+      );
+      document.body.append(root);
+      // 첫 방문 가이드 동안에는 홈 화면 추가 배너(a2hs)를 잠시 숨겨 버튼을 가리지 않게 한다
+      const a2hsHide = document.getElementById('a2hs-banner');
+      if (a2hsHide) a2hsHide.style.display = 'none';
+      window.addEventListener('resize', tutLayout);
+      window.addEventListener('scroll', tutLayout, true);
+    }
+    root.setAttribute('data-step', String(step));
+    const old = root.querySelector('.tut-bubble');
+    if (old) old.remove();
+
+    const bubble = h('div', { class: 'tut-bubble' });
+    const skip = h('button', { type: 'button', class: 'tut-skip', id: 'tut-skip', 'aria-label': '건너뛰기', title: '건너뛰기', text: '✕' });
+    skip.addEventListener('click', function () { closeHomeTutorial(true, true); });
+    bubble.append(skip);
+    const head = h('div', { class: 'tut-head' });
+    head.append(h('span', { class: 'tut-emoji', text: st.emoji }));
+    head.append(h('span', { class: 'tut-step mono', text: (step + 1) + ' / ' + steps.length }));
+    bubble.append(head);
+    bubble.append(h('div', { class: 'tut-title', text: st.title }));
+    bubble.append(h('div', { class: 'tut-text', text: st.text }));
+    const dots = h('div', { class: 'tut-dots', 'aria-hidden': 'true' });
+    steps.forEach(function (_, i) { dots.append(h('span', { class: 'tut-dot' + (i === step ? ' on' : '') })); });
+    bubble.append(dots);
+    const acts = h('div', { class: 'tut-actions' });
+    if (step > 0) {
+      const prev = h('button', { type: 'button', class: 'btn ghost sm tut-prev', text: '이전' });
+      prev.addEventListener('click', function () { tutGo(step - 1); });
+      acts.append(prev);
+    }
+    const next = h('button', { type: 'button', class: 'btn primary tut-next', id: 'tut-next', text: st.btn || '다음' });
+    next.addEventListener('click', function () {
+      if (step + 1 >= steps.length) closeHomeTutorial(true);
+      else tutGo(step + 1);
+    });
+    acts.append(next);
+    bubble.append(acts);
+    root.append(bubble);
+
+    // 대상이 화면 밖이면 보이게 스크롤 (실브라우저에서만 — 레이아웃 없는 테스트 환경은 건너뜀)
+    const target = document.querySelector(st.target);
+    if (target && step < 2) {
+      try {
+        const r0 = target.getBoundingClientRect();
+        if (r0 && (r0.width > 0 || r0.height > 0)) {
+          const vh0 = window.innerHeight || 844;
+          if (r0.top < 70 || r0.bottom > vh0 - 120) {
+            if (typeof target.scrollIntoView === 'function') target.scrollIntoView({ block: 'center', behavior: 'auto' });
+          }
+        }
+      } catch (e) {}
+    }
+    tutLayout();
+    setTimeout(tutLayout, 80);
+    setTimeout(tutLayout, 320);
+  }
+
+  function tutLayout() {
+    const root = document.getElementById('tutorial-root');
+    if (!root) return;
+    const steps = tutSteps();
+    const step = State.tutStep;
+    if (step < 0 || step >= steps.length) return;
+    const st = steps[step];
+    const vw = window.innerWidth || document.documentElement.clientWidth || 390;
+    const vh = window.innerHeight || document.documentElement.clientHeight || 844;
+    let r = null;
+    const target = document.querySelector(st.target);
+    if (target) { try { r = target.getBoundingClientRect(); } catch (e) { r = null; } }
+    if (!r || (r.width === 0 && r.height === 0)) {
+      r = { top: vh * 0.26, left: 20, right: vw - 20, bottom: vh * 0.42, width: vw - 40, height: vh * 0.16 };
+    }
+    const pad = 8;
+    const top = Math.max(0, Math.round(r.top - pad));
+    const left = Math.max(0, Math.round(r.left - pad));
+    const right = Math.min(vw, Math.round(r.right + pad));
+    const bottom = Math.min(vh, Math.round(r.bottom + pad));
+    const w = Math.max(0, right - left), hgt = Math.max(0, bottom - top);
+    const spot = root.querySelector('.tut-spot');
+    if (spot) {
+      spot.style.top = top + 'px'; spot.style.left = left + 'px';
+      spot.style.width = w + 'px'; spot.style.height = hgt + 'px';
+    }
+    const bTopEl = root.querySelector('.tut-block-top');
+    const bBotEl = root.querySelector('.tut-block-bottom');
+    const bLeftEl = root.querySelector('.tut-block-left');
+    const bRightEl = root.querySelector('.tut-block-right');
+    if (bTopEl) { bTopEl.style.top = '0px'; bTopEl.style.left = '0px'; bTopEl.style.width = vw + 'px'; bTopEl.style.height = top + 'px'; }
+    if (bBotEl) { bBotEl.style.top = bottom + 'px'; bBotEl.style.left = '0px'; bBotEl.style.width = vw + 'px'; bBotEl.style.height = Math.max(0, vh - bottom) + 'px'; }
+    if (bLeftEl) { bLeftEl.style.top = top + 'px'; bLeftEl.style.left = '0px'; bLeftEl.style.width = left + 'px'; bLeftEl.style.height = hgt + 'px'; }
+    if (bRightEl) { bRightEl.style.top = top + 'px'; bRightEl.style.left = right + 'px'; bRightEl.style.width = Math.max(0, vw - right) + 'px'; bRightEl.style.height = hgt + 'px'; }
+
+    const bubble = root.querySelector('.tut-bubble');
+    if (!bubble) return;
+    const bw = Math.min(340, vw - 24);
+    bubble.style.width = bw + 'px';
+    let bLeft = Math.round((left + right) / 2 - bw / 2);
+    bLeft = Math.max(12, Math.min(bLeft, vw - bw - 12));
+    bubble.style.left = bLeft + 'px';
+    const bh = bubble.offsetHeight || 224;
+    let bTop;
+    if (vh - bottom >= bh + 18) { bTop = bottom + 12; bubble.classList.remove('above'); bubble.classList.add('below'); }
+    else if (top >= bh + 18) { bTop = top - bh - 12; bubble.classList.add('above'); bubble.classList.remove('below'); }
+    else { bTop = Math.max(12, Math.min(vh - bh - 12, Math.round(vh * 0.5 - bh / 2))); bubble.classList.remove('above'); bubble.classList.remove('below'); }
+    bubble.style.top = bTop + 'px';
   }
 
   // ======================================================================
