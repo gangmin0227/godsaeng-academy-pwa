@@ -1725,6 +1725,123 @@ html[data-wide] .pet-detail-stage .pet-art { width: 190px; height: 190px; }
 /* 쿠팡 파트너스 배너 */ #ad-banner-bottom { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 10px auto 0; padding-bottom: calc(var(--tabh) + env(safe-area-inset-bottom, 0px) + 14px); } .coupang-banner-wrap { display: flex; justify-content: center; width: 100%; max-width: 320px; min-height: 80px; overflow: hidden; } .coupang-banner-wrap ins { display: block; max-width: 100%; } .coupang-banner-wrap iframe { max-width: 100%; border: 0; } .ad-disclosure { margin: 0; width: 100%; text-align: center; font-size: 10px; line-height: 1.45; letter-spacing: -.01em; color: #8F8A7E; } html body.has-bottom-ad #app { padding-bottom: 18px; } @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* ==========================================================================
+   v8 — 첫 화면 단순화(홈 = 할 일) + 첫 방문 5단계 가이드 + 스터디 서브탭 + 무료 펫 뽑기
+   ========================================================================== */
+/* ---- 홈(할 일) 탭 ---- */
+#view-quests { padding-bottom: 4px; }
+.home-hello { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 4px 14px; }
+.hh-main { flex: 1; min-width: 0; }
+.hh-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hh-name { font-family: var(--hd); font-weight: 400; font-size: 20px; color: #F6EEDB; letter-spacing: .01em; line-height: 1.25; overflow-wrap: anywhere; }
+.hh-sub { font-size: 12px; color: var(--dim); margin-top: 3px; }
+.hh-mana { flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 7px 12px; border-radius: 999px; border: 1.5px solid rgba(197, 161, 90, .5); background: linear-gradient(180deg, #2B3950, #202C3E); color: #F5E6C4; box-shadow: 0 3px 10px rgba(4, 8, 16, .3); }
+.hh-mana-ico { font-size: 14px; }
+.hh-mana-num { font-size: 15px; font-weight: 800; }
+
+.home-add-card { padding: 16px 14px 13px; margin-bottom: 14px; }
+.home-add-title { display: flex; align-items: center; gap: 7px; font-family: var(--hd); font-weight: 400; font-size: 21px; color: #F7F0DF; margin-bottom: 10px; }
+.home-add-title .ha-plus { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: linear-gradient(180deg, #E6CB8F, #C5A15A); color: #1E180B; font-family: var(--f); font-weight: 900; font-size: 20px; line-height: 1; box-shadow: 0 0 12px rgba(197, 161, 90, .45); }
+.home-add-form { display: flex; gap: 8px; align-items: stretch; }
+.home-add-input { flex: 1; min-width: 0; height: 54px; font-size: 16px; border-radius: 16px; padding: 0 14px; }
+.home-add-btn { flex: none; height: 54px; min-width: 76px; border-radius: 16px; font-family: var(--hd); font-weight: 400; font-size: 18px; padding: 0 18px; }
+.home-add-err { min-height: 0; margin-top: 4px; }
+.home-add-hint { font-size: 11.5px; color: var(--dim); margin-top: 7px; line-height: 1.45; }
+.home-quick { margin-top: 12px; display: flex; align-items: center; gap: 8px; }
+.home-quick-label { flex: none; font-size: 11.5px; color: #D9BC7E; font-weight: 700; }
+.home-quick-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; -webkit-overflow-scrolling: touch; min-width: 0; }
+.home-quick-chips::-webkit-scrollbar { display: none; }
+.home-quick-chip { flex: none; min-height: 38px; padding: 4px 11px; font-size: 12px; }
+.home-more-row { margin-top: 8px; text-align: right; }
+.home-more-link { background: none; border: 0; color: #CDB98E; font-size: 12px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; padding: 6px 2px; }
+
+.home-todos { margin-top: 2px; }
+.home-todos-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 6px 4px 10px; }
+.home-todos-title { margin: 0; font-family: var(--hd); font-weight: 400; font-size: 19px; color: #F4EEE2; }
+.home-todos-count { font-size: 12px; color: #D9BC7E; font-weight: 700; }
+.home-empty { text-align: center; padding: 24px 14px; border-radius: 22px; border: 1.5px dashed rgba(197, 161, 90, .32); background: rgba(25, 34, 49, .5); }
+.home-empty-ico { font-size: 30px; line-height: 1.2; }
+.home-empty-main { margin-top: 6px; font-family: var(--hd); font-weight: 400; font-size: 17px; color: #EFE5CF; }
+.home-empty-sub { margin-top: 4px; font-size: 12.5px; color: var(--dim); }
+
+.home-todo-list { display: flex; flex-direction: column; gap: 10px; }
+.home-todo.sys { display: flex; align-items: center; gap: 11px; padding: 13px 12px; margin-bottom: 0; border-radius: 20px; }
+.home-todo .home-check { flex: none; width: 46px; height: 46px; border-radius: 50%; border: 2px solid rgba(197, 161, 90, .55); background: #1A2434; color: #8F97A3; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; font-size: 19px; font-weight: 900; line-height: 1; }
+.home-todo .home-check:not(:disabled) { border-color: #EAD9B1; background: linear-gradient(180deg, #E6CB8F, #C5A15A); color: #1A1409; box-shadow: 0 0 16px rgba(224, 190, 116, .45); }
+.home-todo .home-check:disabled { opacity: .72; cursor: default; }
+.home-todo .home-check.ready { animation: readyPulse 1.6s ease-in-out infinite; }
+.home-todo-mid { flex: 1; min-width: 0; }
+.home-todo-title { font-family: var(--hd); font-weight: 400; font-size: 17px; color: #F6EFDF; line-height: 1.3; overflow-wrap: anywhere; }
+.home-todo-meta { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 5px; font-size: 11px; }
+.home-todo-cat { color: var(--dim); }
+.home-reward { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 800; white-space: nowrap; line-height: 1.5; }
+.home-reward-xp { color: #EAD9B1; background: rgba(197, 161, 90, .16); border: 1px solid rgba(197, 161, 90, .35); }
+.home-reward-mana { color: #BFE0E9; background: rgba(120, 180, 200, .14); border: 1px solid rgba(120, 180, 200, .3); }
+.home-todo-state-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.home-todo-state { font-size: 11px; }
+.home-todo-state.lock { color: #C9B68C; }
+.home-todo-state.ok { color: #B7D3C8; }
+.home-todo-progress { height: 6px; border-radius: 999px; background: #131B29; overflow: hidden; margin-top: 6px; }
+.home-todo-progress > i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #8A6F3D, #C5A15A, #EAD9B1); }
+.home-todo-cancel { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 0; background: transparent; color: #7E8797; font-size: 13px; cursor: pointer; padding: 0; }
+.home-todo-cancel:active { color: #C98C76; }
+
+.home-done-head { display: flex; align-items: baseline; justify-content: space-between; padding: 16px 4px 8px; }
+.home-done-title { font-family: var(--hd); font-weight: 400; font-size: 16px; color: #CFE0D8; }
+.home-done-count { font-size: 11.5px; color: var(--dim); }
+.home-done-list { display: flex; flex-direction: column; gap: 7px; }
+.home-done-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 16px; border: 1.5px solid rgba(126, 154, 144, .35); background: rgba(30, 45, 46, .55); }
+.home-done-check { flex: none; width: 28px; height: 28px; border-radius: 50%; background: #7E9A90; color: #10201C; display: inline-flex; align-items: center; justify-content: center; font-weight: 900; font-size: 15px; }
+.home-done-mid { flex: 1; min-width: 0; }
+.home-done-name { font-size: 14px; font-weight: 700; color: #E5EEE9; text-decoration: line-through; text-decoration-color: rgba(183, 211, 200, .5); overflow-wrap: anywhere; }
+.home-done-sub { font-size: 11px; color: #9FB8AF; margin-top: 2px; overflow-wrap: anywhere; }
+.home-done-reward { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+
+.home-hist { margin-top: 18px; text-align: center; }
+.home-hist-toggle { background: none; border: 0; color: var(--dim); font-size: 12px; padding: 8px 12px; cursor: pointer; }
+.home-hist-list { text-align: left; display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.home-hist-row { display: flex; align-items: center; gap: 7px; padding: 8px 10px; border-radius: 14px; background: rgba(25, 34, 49, .55); font-size: 12px; }
+.home-hist-title { flex: 1; min-width: 0; color: #DAD4C5; overflow-wrap: anywhere; }
+.home-hist-title.dim { color: #8E97A5; text-decoration: line-through; }
+.home-hist-reward { flex: none; font-size: 11px; color: #EAD9B1; }
+
+/* 완료 시 받는 보상 강조 박스 */
+.complete-reward { display: flex; align-items: center; gap: 8px; padding: 11px 12px; margin: 0 0 12px; border-radius: 16px; border: 1.5px solid rgba(197, 161, 90, .55); background: linear-gradient(180deg, rgba(197, 161, 90, .24), rgba(197, 161, 90, .08)); color: #FBEFD2; font-weight: 800; font-size: 13.5px; line-height: 1.45; }
+.complete-reward .cr-ico { font-size: 20px; flex: none; }
+
+/* ---- 스터디 탭 서브메뉴 (스터디원 | 채팅) ---- */
+.study-subnav { display: flex; gap: 6px; margin-bottom: 12px; background: rgba(25, 34, 49, .6); border: 1.5px solid rgba(197, 161, 90, .28); border-radius: 16px; padding: 5px; }
+.study-subnav-btn { flex: 1; position: relative; min-height: 42px; border-radius: 12px; border: 0; background: transparent; color: #A9B1BE; font-weight: 800; font-size: 14px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 6px; }
+.study-subnav-btn.on { background: linear-gradient(180deg, #E6CB8F, #C5A15A); color: #1A1409; box-shadow: 0 2px 0 #7B6230; }
+.study-subnav-btn .badge { min-width: 17px; height: 17px; padding: 0 4px; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; background: #C98C76; color: #F5F1E9; font-size: 10px; font-weight: 800; }
+
+/* ---- 가입 축하 무료 펫 뽑기 ---- */
+.free-gacha-banner { display: flex; gap: 8px; align-items: center; margin-top: 10px; padding: 10px 12px; border-radius: 16px; border: 1.5px solid #EAD9B1; background: linear-gradient(180deg, rgba(197, 161, 90, .28), rgba(197, 161, 90, .1)); color: #FBF1D9; font-size: 12.5px; font-weight: 700; line-height: 1.45; }
+.free-gacha-banner .fgb-ico { font-size: 18px; flex: none; }
+.g-free-note { color: #F3E4BE !important; }
+
+/* ---- 첫 방문 5단계 가이드 (말풍선 + 스포트라이트) ---- */
+#tutorial-root.tut-root { position: fixed; inset: 0; z-index: 90; pointer-events: none; }
+.tut-block { position: fixed; z-index: 1; background: transparent; pointer-events: auto; }
+.tut-spot { position: fixed; z-index: 2; border: 2px solid #EAD9B1; border-radius: 18px; box-shadow: 0 0 0 9999px rgba(6, 9, 16, .8), 0 0 0 4px rgba(197, 161, 90, .28), 0 0 26px rgba(234, 217, 177, .4); pointer-events: none; transition: top .18s ease, left .18s ease, width .18s ease, height .18s ease; }
+.tut-bubble { position: fixed; z-index: 3; pointer-events: auto; background: linear-gradient(180deg, #2B3950 0%, #1C2638 100%); border: 1.5px solid #D9BE85; border-radius: 20px; padding: 15px 15px 13px; box-shadow: 0 16px 40px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .08); color: #F4EEE2; }
+.tut-skip { position: absolute; top: 8px; right: 8px; width: 40px; height: 40px; border-radius: 12px; border: 1px solid rgba(197, 161, 90, .35); background: rgba(19, 25, 39, .65); color: #EAD9B1; font-size: 15px; font-weight: 800; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.tut-skip:active { transform: scale(.94); }
+.tut-head { display: flex; align-items: center; gap: 8px; padding-right: 44px; }
+.tut-emoji { font-size: 24px; line-height: 1; }
+.tut-step { font-family: var(--mono); font-size: 11px; color: #D9BC7E; letter-spacing: .08em; }
+.tut-title { font-family: var(--hd); font-weight: 400; font-size: 19px; color: #FBF4E2; margin-top: 9px; }
+.tut-text { font-size: 14px; line-height: 1.55; color: #EDE4D0; margin-top: 5px; overflow-wrap: anywhere; }
+.tut-dots { display: flex; gap: 5px; margin-top: 11px; }
+.tut-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(197, 161, 90, .28); }
+.tut-dot.on { background: #EAD9B1; box-shadow: 0 0 8px rgba(234, 217, 177, .7); width: 18px; border-radius: 999px; }
+.tut-actions { display: flex; gap: 8px; margin-top: 12px; align-items: center; justify-content: flex-end; }
+.tut-actions .tut-prev { flex: none; }
+.tut-actions .tut-next { flex: 1; min-height: 46px; font-family: var(--hd); font-weight: 400; font-size: 16px; border-radius: 14px; }
+
+/* 내 정보 탭 설정 패널 */
+.status-settings { margin-top: 4px; }
 </style>
 </head>
 <body>
@@ -1773,8 +1890,8 @@ html[data-wide] .pet-detail-stage .pet-art { width: 190px; height: 190px; }
 </div>
 
 <main id="app">
-  <section id="view-status" class="view"></section>
-  <section id="view-quests" class="view" hidden></section>
+  <section id="view-status" class="view" hidden></section>
+  <section id="view-quests" class="view"></section>
   <section id="view-study" class="view" hidden></section>
   <section id="view-plaza" class="view" hidden></section>
   <section id="view-pets" class="view" hidden></section>
@@ -1802,23 +1919,25 @@ html[data-wide] .pet-detail-stage .pet-art { width: 190px; height: 190px; }
 
 <nav id="tabbar" aria-label="메뉴">
   <div class="tabbar-inner">
-    <button class="tab-btn active" data-tab="status" id="tab-status">
+    <button class="tab-btn active" data-tab="quests" id="tab-quests">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="4" y="3.5" width="16" height="17" rx="1.5"/><circle cx="12" cy="9.5" r="3"/><path d="M6.8 17.5c.7-2.6 2.8-3.9 5.2-3.9s4.5 1.3 5.2 3.9"/>
+        <rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M8.5 4.5V3h7v1.5"/><path d="M8.5 12l2.3 2.3 4.7-4.8"/>
       </svg>
-      <span>상태창</span>
-    </button>
-    <button class="tab-btn" data-tab="quests" id="tab-quests">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="5" y="4.5" width="14" height="16" rx="1.5"/><path d="M8.5 4.5V3h7v1.5"/><path d="M8.5 12l2.3 2.3 4.7-4.8"/>
-      </svg>
-      <span>퀘스트</span>
+      <span>할 일</span>
     </button>
     <button class="tab-btn" data-tab="study" id="tab-study">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.4 1.5"/><path d="M9.5 3.5h5"/><path d="M12 3.5v2"/>
       </svg>
-      <span>학습</span>
+      <span>공부</span>
+    </button>
+    <button class="tab-btn" data-tab="pets" id="tab-pets">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="7.5" cy="9" r="1.8"/><circle cx="12" cy="6.2" r="1.8"/><circle cx="16.5" cy="9" r="1.8"/>
+        <path d="M12 10.2c-3 0-5.4 2-5.4 4.7 0 2 1.5 3.3 3.2 3.3 1 0 1.5-.4 2.2-.4s1.2.4 2.2.4c1.7 0 3.2-1.3 3.2-3.3 0-2.7-2.4-4.7-5.4-4.7z"/>
+      </svg>
+      <span>내 펫</span>
+      <span class="badge" id="pet-badge" hidden></span>
     </button>
     <button class="tab-btn" data-tab="plaza" id="tab-plaza">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -1827,15 +1946,13 @@ html[data-wide] .pet-detail-stage .pet-art { width: 190px; height: 190px; }
       <span>스터디</span>
       <span class="badge" id="plaza-badge" hidden></span>
     </button>
-    <button class="tab-btn" data-tab="pets" id="tab-pets">
+    <button class="tab-btn" data-tab="status" id="tab-status">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="7.5" cy="9" r="1.8"/><circle cx="12" cy="6.2" r="1.8"/><circle cx="16.5" cy="9" r="1.8"/>
-        <path d="M12 10.2c-3 0-5.4 2-5.4 4.7 0 2 1.5 3.3 3.2 3.3 1 0 1.5-.4 2.2-.4s1.2.4 2.2.4c1.7 0 3.2-1.3 3.2-3.3 0-2.7-2.4-4.7-5.4-4.7z"/>
+        <rect x="4" y="3.5" width="16" height="17" rx="2"/><circle cx="12" cy="9.5" r="3"/><path d="M6.8 17.5c.7-2.6 2.8-3.9 5.2-3.9s4.5 1.3 5.2 3.9"/>
       </svg>
-      <span>펫</span>
-      <span class="badge" id="pet-badge" hidden></span>
+      <span>내 정보</span>
     </button>
-    <button class="tab-btn" data-tab="chat" id="tab-chat">
+    <button class="tab-btn" data-tab="chat" id="tab-chat" hidden>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
         <path d="M4 5h16v11.5H9.2L4 20.5z"/><path d="M8 9.2h8M8 12.4h5"/>
       </svg>
