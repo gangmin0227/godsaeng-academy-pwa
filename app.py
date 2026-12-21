@@ -693,6 +693,12 @@ CREATE TABLE IF NOT EXISTS friend_requests (
   created_at REAL NOT NULL,
   PRIMARY KEY (from_id, to_id)
 );
+CREATE TABLE IF NOT EXISTS user_blocks (
+  blocker_id INTEGER NOT NULL,
+  blocked_id INTEGER NOT NULL,
+  created_at TEXT,
+  PRIMARY KEY (blocker_id, blocked_id)
+);
 CREATE TABLE IF NOT EXISTS adventure_logs (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL,
@@ -718,6 +724,7 @@ CREATE INDEX IF NOT EXISTS idx_sessions_subject ON study_sessions(user_id, subje
 CREATE INDEX IF NOT EXISTS idx_wrong_notes_user ON wrong_notes(user_id, id);
 CREATE INDEX IF NOT EXISTS idx_achievements_user ON study_achievements(user_id, date_key);
 CREATE INDEX IF NOT EXISTS idx_friend_requests_to ON friend_requests(to_id);
+CREATE INDEX IF NOT EXISTS idx_user_blocks_blocked ON user_blocks(blocked_id);
 CREATE INDEX IF NOT EXISTS idx_adventure_user_date ON adventure_logs(user_id, log_date);
 CREATE TABLE IF NOT EXISTS titles (
   key TEXT PRIMARY KEY,
@@ -847,10 +854,11 @@ def migrate_db(con):
 
 
 # ---------------------------------------------------------------------------
-# Turso(libSQL) 원격 DB 어댑터
-#   libsql(네이티브)은 row_factory를 제공하지 않으므로 sqlite3.Row/Connection과
-#   같은 인터페이스(row[0] · row["col"] · row.keys() · lastrowid · rowcount…)로
-#   감싸서, 기존 SQLite 코드(app.py 전체)를 수정 없이 그대로 동작시킨다.
+# Turso(libSQL) 원격 DB 어댑터 — 순수 파이썬 Hrana v2(HTTP /v2/pipeline)
+#   · 외부 네이티브 모듈 없이 표준 라이브러리(http.client)만 사용한다.
+#   · 프로세스당 HTTPS keep-alive 연결 1개를 공유(RLock)하고, 문장은 서버에서
+#     즉시 autocommit 된다. (commit/rollback 은 no-op)
+#   · sqlite3.Row/Connection 과 같은 인터페이스로 감싸 기존 코드를 그대로 쓴다.
 # ---------------------------------------------------------------------------
 
 class _Row:
@@ -883,159 +891,256 @@ class _Row:
         return "Row(%r)" % (self._values,)
 
 
-class _RemoteCursor:
-    """libsql 커서를 sqlite3.Cursor처럼 감싼다 (행을 _Row로 변환)."""
+class _DBError(RuntimeError):
+    """Turso 서버가 돌려준 SQL/연결 오류."""
 
-    def __init__(self, cur):
-        self._cur = cur
-        desc = getattr(cur, "description", None) or ()
-        self._cols = tuple(c[0] for c in desc)
+    def __init__(self, message, code=""):
+        super().__init__(message)
+        self.code = code
+
+
+class _RemoteCursor:
+    """실행 결과를 sqlite3.Cursor 처럼 감싼다."""
+
+    def __init__(self, cols=None, rows=None, affected=0, lastrowid=None):
+        self._cols = tuple(cols or ())
+        self._rows = list(rows or ())
+        self._pos = 0
+        self._affected = affected
+        self._lastrowid = lastrowid
 
     @property
     def description(self):
-        return self._cur.description
+        if not self._cols:
+            return None
+        return tuple((c, None, None, None, None, None, None) for c in self._cols)
 
     @property
     def lastrowid(self):
-        return self._cur.lastrowid
+        return self._lastrowid
 
     @property
     def rowcount(self):
-        return self._cur.rowcount
+        return -1 if self._cols else self._affected
 
     def _wrap(self, values):
         return None if values is None else _Row(self._cols, values)
 
     def fetchone(self):
-        return self._wrap(self._cur.fetchone())
+        if self._pos >= len(self._rows):
+            return None
+        r = self._rows[self._pos]
+        self._pos += 1
+        return self._wrap(r)
 
     def fetchmany(self, size=None):
-        rows = self._cur.fetchmany() if size is None else self._cur.fetchmany(size)
-        return [self._wrap(r) for r in rows]
+        size = 1 if size is None else size
+        out = []
+        for _ in range(size):
+            r = self.fetchone()
+            if r is None:
+                break
+            out.append(r)
+        return out
 
     def fetchall(self):
-        return [self._wrap(r) for r in self._cur.fetchall()]
+        out = [self._wrap(r) for r in self._rows[self._pos:]]
+        self._pos = len(self._rows)
+        return out
 
     def __iter__(self):
         return self
 
     def __next__(self):
-        r = self._cur.fetchone()
+        r = self.fetchone()
         if r is None:
             raise StopIteration
-        return self._wrap(r)
+        return r
 
     def close(self):
+        pass
+
+
+def _hrana_enc(v):
+    if v is None:
+        return {"type": "null"}
+    if isinstance(v, bool):
+        return {"type": "integer", "value": "1" if v else "0"}
+    if isinstance(v, int):
+        return {"type": "integer", "value": str(v)}
+    if isinstance(v, float):
+        if v != v:
+            return {"type": "null"}
+        return {"type": "float", "value": v}
+    if isinstance(v, str):
+        return {"type": "text", "value": v}
+    if isinstance(v, (bytes, bytearray)):
+        return {"type": "blob", "base64": base64.b64encode(bytes(v)).decode("ascii")}
+    if isinstance(v, datetime):
+        return {"type": "text", "value": v.isoformat()}
+    return {"type": "text", "value": str(v)}
+
+
+def _hrana_dec(v):
+    t = v.get("type")
+    if t == "null":
+        return None
+    if t == "integer":
+        return int(v.get("value"))
+    if t == "float":
+        raw = v.get("value")
+        return float("nan") if raw is None else float(raw)
+    if t == "text":
+        return v.get("value")
+    if t == "blob":
+        s = v.get("base64") or ""
+        return base64.b64decode(s + "=" * (-len(s) % 4))
+    return None
+
+
+_hr_lock = threading.RLock()
+_hr_conn = None
+_hr_depth = threading.local()
+
+
+def _hrana_post(payload):
+    """POST /v2/pipeline (HTTPS keep-alive). results 리스트를 돌려준다."""
+    global _hr_conn
+    import http.client
+    import json as _json
+
+    body = _json.dumps(payload)
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": "Bearer " + REMOTE_DB_TOKEN,
+    }
+    last_exc = None
+    for attempt in (0, 1):
         try:
-            self._cur.close()
-        except Exception:
-            pass
+            if _hr_conn is None:
+                host = REMOTE_DB_URL.split("://", 1)[-1].strip("/")
+                _hr_conn = http.client.HTTPSConnection(host, 443, timeout=30)
+            _hr_conn.request("POST", "/v2/pipeline", body=body, headers=headers)
+            resp = _hr_conn.getresponse()
+            raw = resp.read()
+        except (http.client.HTTPException, OSError) as e:
+            last_exc = e
+            try:
+                if _hr_conn is not None:
+                    _hr_conn.close()
+            except Exception:
+                pass
+            _hr_conn = None
+            if attempt == 0:
+                continue
+            raise _DBError("Turso 연결 오류: %r" % (last_exc,))
+        if resp.status != 200:
+            raise _DBError("Turso HTTP %s: %s" % (resp.status, raw[:200].decode("utf-8", "replace")))
+        try:
+            js = _json.loads(raw)
+        except Exception as e:
+            raise _DBError("Turso 응답 해석 실패: %r" % (e,))
+        return js.get("results") or []
+    raise _DBError("Turso 연결 오류: %r" % (last_exc,))
+
+
+def _hrana_stmt(sql, args=(), want_rows=True):
+    return {
+        "type": "execute",
+        "stmt": {
+            "sql": sql,
+            "args": [_hrana_enc(a) for a in (args or ())],
+            "want_rows": bool(want_rows),
+        },
+    }
+
+
+def _hrana_result_to_cursor(res):
+    """execute 결과(JSON) → _RemoteCursor. 오류면 _DBError."""
+    if not isinstance(res, dict):
+        raise _DBError("Turso 응답 형식 오류")
+    if res.get("type") == "error":
+        err = res.get("error") or {}
+        raise _DBError("SQLite error: %s" % (err.get("message") or "unknown"), err.get("code") or "")
+    result = ((res.get("response") or {}).get("result")) or {}
+    cols = [c.get("name") or "" for c in (result.get("cols") or [])]
+    rows = [tuple(_hrana_dec(v) for v in r) for r in (result.get("rows") or [])]
+    rowid = result.get("last_insert_rowid")
+    try:
+        rowid = int(rowid) if rowid is not None else None
+    except Exception:
+        rowid = None
+    return _RemoteCursor(cols, rows, int(result.get("affected_row_count") or 0), rowid)
 
 
 class _RemoteConnection:
-    """libsql 연결(embedded replica 공유 연결)을 sqlite3.Connection처럼 감싼다."""
+    """sqlite3.Connection 스타일 래퍼 (Hrana v2 HTTP)."""
 
-    def __init__(self, con, on_close=None):
-        self._con = con
+    def __init__(self, on_close=None):
         self._on_close = on_close
         self._closed = False
 
     def execute(self, sql, parameters=()):
-        return _RemoteCursor(self._con.execute(sql, parameters))
+        results = _hrana_post({"requests": [_hrana_stmt(sql, parameters)]})
+        if not results:
+            raise _DBError("Turso 빈 응답")
+        return _hrana_result_to_cursor(results[0])
 
     def executemany(self, sql, seq_of_parameters):
-        return _RemoteCursor(self._con.executemany(sql, seq_of_parameters))
+        reqs = [_hrana_stmt(sql, p) for p in seq_of_parameters]
+        if not reqs:
+            return _RemoteCursor()
+        results = _hrana_post({"requests": reqs})
+        total = 0
+        for r in results:
+            c = _hrana_result_to_cursor(r)
+            total += max(0, c._affected)
+        return _RemoteCursor(None, None, total, None)
 
     def executescript(self, sql_script):
-        return _RemoteCursor(self._con.executescript(sql_script))
+        results = _hrana_post({"requests": [{"type": "sequence", "sql": sql_script}]})
+        if results and isinstance(results[0], dict) and results[0].get("type") == "error":
+            err = results[0].get("error") or {}
+            raise _DBError("SQLite error: %s" % (err.get("message") or "unknown"), err.get("code") or "")
+        return _RemoteCursor()
 
     def cursor(self):
-        return _RemoteCursor(self._con.cursor())
+        return _RemoteCursor()
 
     def commit(self):
-        self._con.commit()
+        # 모든 문장이 서버에서 autocommit 된다.
+        pass
 
     def rollback(self):
-        self._con.rollback()
+        pass
 
     def close(self):
         if self._closed:
             return
         self._closed = True
         if self._on_close is not None:
-            self._on_close(self)
-        else:
-            self._con.close()
+            self._on_close()
 
     @property
     def in_transaction(self):
-        return self._con.in_transaction
-
-
-# ---------------------------------------------------------------------------
-# 원격 모드: Turso embedded replica (로컬 복제본 + 원격 primary)
-#   · 읽기 = 로컬 복제본 파일 (매우 빠름)
-#   · 쓰기 = Turso 원격 primary 로 전달되어 영구 저장 (재배포·재시작에도 유지)
-#   · 프로세스 시작 시 sync() 로 원격 최신 상태를 복제본에 내려받는다.
-#   프로세스 전체가 libsql 연결 1개를 공유하므로 RLock으로 직렬화한다.
-#   get_db()가 잠금을 잡고 close()가 풀며, close()는 연결을 닫지 않는다.
-# ---------------------------------------------------------------------------
-_shared_con = None
-_shared_lock = threading.RLock()
-_shared_depth = threading.local()
-
-
-def _get_shared_libsql():
-    global _shared_con
-    if _shared_con is None:
-        import libsql  # 원격 모드에서만 필요 (requirements.txt에 포함)
-        try:
-            os.makedirs(DATA_DIR, exist_ok=True)
-        except Exception:
-            pass
-        replica_path = os.path.join(DATA_DIR, "academy.replica.sqlite3")
-        t0 = time.time()
-        con = libsql.connect(
-            replica_path, sync_url=REMOTE_DB_URL, auth_token=REMOTE_DB_TOKEN, timeout=20.0
-        )
-        try:
-            con.sync()
-        except Exception as _e:
-            print("[db] replica initial sync failed:", repr(_e), file=sys.stderr, flush=True)
-        print("[db] replica ready in %.2fs (%s)" % (time.time() - t0, replica_path), file=sys.stderr, flush=True)
-        _shared_con = con
-    return _shared_con
+        return False
 
 
 def _release_shared():
-    depth = getattr(_shared_depth, "n", 0) - 1
-    _shared_depth.n = max(0, depth)
+    depth = getattr(_hr_depth, "n", 0) - 1
+    _hr_depth.n = max(0, depth)
     if depth <= 0:
         try:
-            _shared_lock.release()
+            _hr_lock.release()
         except RuntimeError:
             pass
 
 
 def _connect_remote():
-    """공유 복제본 연결을 잠근 뒤 sqlite3 스타일 래퍼로 반환한다."""
-    _shared_lock.acquire()
-    try:
-        con = _get_shared_libsql()
-    except Exception:
-        _shared_lock.release()
-        raise
-    _shared_depth.n = getattr(_shared_depth, "n", 0) + 1
-
-    def _on_close(wrapper):
-        try:
-            if con.in_transaction:
-                con.rollback()
-        except Exception:
-            pass
-        _release_shared()
-
-    return _RemoteConnection(con, on_close=_on_close)
+    """공유 HTTPS keep-alive 연결을 잠그고 sqlite3 스타일 래퍼를 반환한다."""
+    _hr_lock.acquire()
+    _hr_depth.n = getattr(_hr_depth, "n", 0) + 1
+    return _RemoteConnection(on_close=_release_shared)
 
 
 _remote_schema_ready = False
@@ -1045,17 +1150,12 @@ _remote_schema_lock = threading.Lock()
 def ensure_db():
     global _remote_schema_ready
     if USE_REMOTE_DB:
-        _t0 = time.time()
-        print("[db] ensure_db(remote) start", file=sys.stderr, flush=True)
         con = _connect_remote()
         try:
-            print("[db] ensure_db connected in %.2fs" % (time.time() - _t0), file=sys.stderr, flush=True)
             con.executescript(SCHEMA)
-            con.commit()
-            print("[db] ensure_db schema done in %.2fs" % (time.time() - _t0), file=sys.stderr, flush=True)
             migrate_db(con)
             _remote_schema_ready = True
-            print("[db] ensure_db ok in %.2fs" % (time.time() - _t0), file=sys.stderr, flush=True)
+            print("[db] ensure_db ok (remote Turso HTTP)", file=sys.stderr, flush=True)
         finally:
             con.close()
         return
@@ -1961,10 +2061,53 @@ def quest_public(q):
     }
 
 
-def relation_of(con, me_id, other_id):
-    """친구 관계: friend / outgoing(내가 보낸 요청) / incoming(상대가 보낸 요청)."""
+def block_state_of(con, me_id, other_id):
+    """차단 관계: blocked(내가 상대를 차단) / blocked_by(상대가 나를 차단)."""
     if me_id == other_id:
-        return {"self": True, "friend": False, "outgoing": False, "incoming": False}
+        return {"blocked": False, "blocked_by": False}
+    blk = con.execute(
+        "SELECT 1 FROM user_blocks WHERE blocker_id=? AND blocked_id=?", (me_id, other_id)
+    ).fetchone() is not None
+    by = con.execute(
+        "SELECT 1 FROM user_blocks WHERE blocker_id=? AND blocked_id=?", (other_id, me_id)
+    ).fetchone() is not None
+    return {"blocked": blk, "blocked_by": by}
+
+
+def is_block_related(con, a, b):
+    """둘 중 한쪽이라도 상대를 차단했으면 True."""
+    if a == b:
+        return False
+    r = con.execute(
+        "SELECT 1 FROM user_blocks WHERE (blocker_id=? AND blocked_id=?) OR (blocker_id=? AND blocked_id=?)",
+        (a, b, b, a),
+    ).fetchone()
+    return r is not None
+
+
+def block_related_ids(con, uid):
+    """차단 관계(내가 차단 + 나를 차단)에 있는 사용자 id 집합."""
+    out = set()
+    if not uid:
+        return out
+    rows = con.execute(
+        "SELECT blocked_id AS o FROM user_blocks WHERE blocker_id=? "
+        "UNION SELECT blocker_id AS o FROM user_blocks WHERE blocked_id=?",
+        (uid, uid),
+    ).fetchall()
+    for r in rows:
+        try:
+            out.add(int(r[0]))
+        except Exception:
+            pass
+    return out
+
+
+def relation_of(con, me_id, other_id):
+    """친구·차단 관계: friend / outgoing(내가 보낸 요청) / incoming(상대가 보낸 요청) /
+    blocked(내가 차단) / blocked_by(상대가 나를 차단)."""
+    if me_id == other_id:
+        return {"self": True, "friend": False, "outgoing": False, "incoming": False, "blocked": False, "blocked_by": False}
     friend = are_friends(con, me_id, other_id)
     outgoing = con.execute(
         "SELECT 1 FROM friend_requests WHERE from_id=? AND to_id=?", (me_id, other_id)
@@ -1972,7 +2115,9 @@ def relation_of(con, me_id, other_id):
     incoming = con.execute(
         "SELECT 1 FROM friend_requests WHERE from_id=? AND to_id=?", (other_id, me_id)
     ).fetchone() is not None
-    return {"self": False, "friend": friend, "outgoing": outgoing, "incoming": incoming}
+    bs = block_state_of(con, me_id, other_id)
+    return {"self": False, "friend": friend, "outgoing": outgoing, "incoming": incoming,
+            "blocked": bs["blocked"], "blocked_by": bs["blocked_by"]}
 
 
 def make_friends(con, a, b):
@@ -1999,12 +2144,25 @@ def are_friends(con, a, b):
 
 
 def friends_of(con, uid):
-    return con.execute(
+    rows = con.execute(
         "SELECT u.* FROM users u "
         "JOIN follows a ON a.followee_id=u.id AND a.follower_id=? "
         "JOIN follows b ON b.follower_id=u.id AND b.followee_id=? "
         "WHERE u.banned=0 AND u.id != ? ORDER BY u.xp DESC, u.id ASC", (uid, uid, uid)
     ).fetchall()
+    hide = block_related_ids(con, uid)
+    if hide:
+        rows = [r for r in rows if int(r["id"]) not in hide]
+    return rows
+
+
+def optional_caller_id(con):
+    """인증 헤더(X-User)가 있으면 해당 사용자 id를 돌려준다. 없으면 None. (공개 목록에서 차단 상대 숨김용)"""
+    uid = (request.headers.get("X-User") or "").strip()
+    if not uid or len(uid) > 80:
+        return None
+    r = con.execute("SELECT id FROM users WHERE uid=?", (uid,)).fetchone()
+    return int(r["id"]) if r else None
 
 
 def can_chat(con, me_row, peer_row, owner):
@@ -2089,12 +2247,13 @@ def me_payload(con, row, owner):
     lm = like_map(con)
     pm = equipped_pet_map(con)
     friends = [user_public(r, sm.get(r["id"], (0, 0))[0], lm.get(r["id"], 0), pm.get(r["id"])) for r in friends_rows]
+    hide_ids = block_related_ids(con, row["id"])
     # AI 페이스메이커 친구도 목록에 포함
     for fr in con.execute(
         "SELECT followee_id FROM follows WHERE follower_id=? AND followee_id BETWEEN 900101 AND 900999", (row["id"],)
     ).fetchall():
         ai = AI_PACE_MAP.get(fr["followee_id"])
-        if ai and are_friends(con, row["id"], ai["id"]):
+        if ai and int(ai["id"]) not in hide_ids and are_friends(con, row["id"], ai["id"]):
             friends.append(ai_public(ai, con, t))
     incoming_req_rows = con.execute(
         "SELECT u.* FROM users u JOIN friend_requests r ON r.from_id = u.id "
@@ -2104,8 +2263,21 @@ def me_payload(con, row, owner):
         "SELECT u.* FROM users u JOIN friend_requests r ON r.to_id = u.id "
         "WHERE r.from_id=? AND u.banned=0 ORDER BY r.created_at DESC", (row["id"],)
     ).fetchall()
+    if hide_ids:
+        incoming_req_rows = [r for r in incoming_req_rows if int(r["id"]) not in hide_ids]
+        outgoing_req_rows = [r for r in outgoing_req_rows if int(r["id"]) not in hide_ids]
     friend_requests_in = [user_public(r, sm.get(r["id"], (0, 0))[0], lm.get(r["id"], 0), pm.get(r["id"])) for r in incoming_req_rows]
     friend_requests_out = [user_public(r, sm.get(r["id"], (0, 0))[0], lm.get(r["id"], 0), pm.get(r["id"])) for r in outgoing_req_rows]
+    # 내가 차단한 사용자 목록 (차단 관리·프로필 표시용)
+    block_rows = con.execute(
+        "SELECT u.*, ub.created_at AS blocked_at FROM user_blocks ub JOIN users u ON u.id = ub.blocked_id "
+        "WHERE ub.blocker_id=? ORDER BY ub.created_at DESC, u.id DESC", (row["id"],)
+    ).fetchall()
+    blocks = []
+    for br in block_rows:
+        bu = user_public(br, sm.get(br["id"], (0, 0))[0], lm.get(br["id"], 0), pm.get(br["id"]))
+        bu["blocked_at"] = br["blocked_at"]
+        blocks.append(bu)
     adv_rows = con.execute(
         "SELECT * FROM adventure_logs WHERE user_id=? ORDER BY log_date DESC, id DESC LIMIT 60", (row["id"],)
     ).fetchall()
@@ -2215,6 +2387,7 @@ def me_payload(con, row, owner):
             "expired": expired_total,
             "success_rate": success_rate,
             "friends": len(friends),
+            "blocks": len(blocks),
             "friend_requests_in": len(friend_requests_in),
             "friend_requests_out": len(friend_requests_out),
             "unread": int(unread),
@@ -2239,6 +2412,7 @@ def me_payload(con, row, owner):
             "amount": int(row["penalty_amount"] or 0),
         },
         "friends": friends,
+        "blocks": blocks,
         "friend_requests": {"incoming": friend_requests_in, "outgoing": friend_requests_out},
         "adventure_logs": adventure_logs,
         "quests": quests,
@@ -2617,6 +2791,7 @@ def api_study_live():
         lm = like_map(con)
         pm = equipped_pet_map(con)
         slm = study_live_map(con, t)
+        hide_ids = block_related_ids(con, optional_caller_id(con))
         rows = con.execute(
             "SELECT * FROM users WHERE banned=0 ORDER BY xp DESC, id ASC LIMIT 300"
         ).fetchall()
@@ -2624,6 +2799,8 @@ def api_study_live():
         studying = 0
         studied_today = 0
         for r in rows:
+            if int(r["id"]) in hide_ids:
+                continue
             u = user_public(r, sm.get(r["id"], (0, 0))[0], lm.get(r["id"], 0), pm.get(r["id"]))
             _attach_study(u, slm)
             if u["study"]["studying"]:
@@ -2633,6 +2810,8 @@ def api_study_live():
             users.append(u)
         # AI 페이스메이커 섞기 (초기 학습 동기부여용 가상 계정, is_ai=true)
         for u in ai_users_public(con, t):
+            if int(u["id"]) in hide_ids:
+                continue
             if u["study"]["studying"]:
                 studying += 1
             if u["study"]["today_sec"] > 0:
@@ -2661,11 +2840,12 @@ def api_load():
         pm = equipped_pet_map(con)
         t = now_ts()
         slm = study_live_map(con, t)
+        hide_ids = block_related_ids(con, optional_caller_id(con))
         rows = con.execute(
             "SELECT * FROM users WHERE banned=0 ORDER BY xp DESC, id ASC LIMIT 300"
         ).fetchall()
-        plaza = [_attach_study(user_public(r, sm.get(r["id"], (0, 0))[0], lm.get(r["id"], 0), pm.get(r["id"])), slm) for r in rows]
-        plaza.extend(ai_users_public(con, t))
+        plaza = [_attach_study(user_public(r, sm.get(r["id"], (0, 0))[0], lm.get(r["id"], 0), pm.get(r["id"])), slm) for r in rows if int(r["id"]) not in hide_ids]
+        plaza.extend(u for u in ai_users_public(con, t) if int(u["id"]) not in hide_ids)
         total_users = con.execute("SELECT COUNT(*) c FROM users WHERE banned=0").fetchone()["c"]
         total_done = con.execute(
             "SELECT COUNT(*) c FROM quests WHERE status='completed' AND deleted=0"
@@ -2873,6 +3053,8 @@ def _friend_target(con, row, data):
         target_id = int(data.get("user_id"))
     except Exception:
         return None, err_json("invalid_target", "대상 각성자를 찾을 수 없습니다.")
+    if target_id != row["id"] and is_block_related(con, row["id"], target_id):
+        return None, err_json("blocked", "차단한 상대와는 친구 요청·수락을 할 수 없습니다. 차단을 해제한 뒤 다시 시도해 주세요.", 403, {"blocked": True})
     if is_ai_id(target_id):
         ai = AI_PACE_MAP[target_id]
         return {"id": target_id, "nickname": ai["nickname"], "is_ai": True}, None
@@ -2903,7 +3085,7 @@ def api_friends_request():
         target, terr = _friend_target(con, row, data)
         if terr:
             return terr
-        if target.get("is_ai"):
+        if isinstance(target, dict) and target.get("is_ai"):
             # AI 페이스메이커는 친구 요청을 보내면 즉시 자동 수락하고 첫 인사 메시지를 남긴다.
             ai = AI_PACE_MAP[target["id"]]
             t = now_ts()
@@ -3037,6 +3219,7 @@ def api_friend_requests():
         sm = streak_map(con)
         lm = like_map(con)
         pm = equipped_pet_map(con)
+        hide_ids = block_related_ids(con, row["id"])
         inc = con.execute(
             "SELECT u.* FROM users u JOIN friend_requests r ON r.from_id = u.id "
             "WHERE r.to_id=? AND u.banned=0 ORDER BY r.created_at DESC", (row["id"],)
@@ -3045,11 +3228,115 @@ def api_friend_requests():
             "SELECT u.* FROM users u JOIN friend_requests r ON r.to_id = u.id "
             "WHERE r.from_id=? AND u.banned=0 ORDER BY r.created_at DESC", (row["id"],)
         ).fetchall()
+        if hide_ids:
+            inc = [r for r in inc if int(r["id"]) not in hide_ids]
+            out = [r for r in out if int(r["id"]) not in hide_ids]
         return jsonify(
             ok=True,
             incoming=[user_public(r, sm.get(r["id"], (0, 0))[0], lm.get(r["id"], 0), pm.get(r["id"])) for r in inc],
             outgoing=[user_public(r, sm.get(r["id"], (0, 0))[0], lm.get(r["id"], 0), pm.get(r["id"])) for r in out],
         )
+    finally:
+        con.close()
+
+
+# ---------------------------------------------------------------------------
+# 1:1 차단 (user_blocks) — 내가 차단한 상대 / 나를 차단한 상대 보호
+# ---------------------------------------------------------------------------
+
+def _block_target_id(data):
+    raw = data.get("target_id")
+    if raw is None:
+        raw = data.get("user_id")
+    try:
+        return int(raw)
+    except Exception:
+        return None
+
+
+@app.post("/api/block")
+def api_block():
+    con = get_db()
+    try:
+        row, owner, err = auth(con)
+        if err:
+            return err
+        data = request.get_json(silent=True) or {}
+        target_id = _block_target_id(data)
+        if target_id is None:
+            return err_json("invalid_target", "대상 각성자를 찾을 수 없습니다.")
+        if is_ai_id(target_id):
+            return err_json(
+                "ai_not_blockable",
+                "AI 페이스메이커는 차단할 수 없어요. 대화를 정리하려면 프로필에서 친구를 끊어 주세요.",
+                400, {"is_ai": True},
+            )
+        if target_id == row["id"]:
+            return err_json("self", "자기 자신은 차단할 수 없습니다.")
+        target = con.execute("SELECT * FROM users WHERE id=?", (target_id,)).fetchone()
+        if not target or target["banned"]:
+            return err_json("not_found", "존재하지 않는 각성자입니다.", 404)
+        created = datetime.now(KST).isoformat(timespec="seconds")
+        con.execute(
+            "INSERT OR IGNORE INTO user_blocks (blocker_id, blocked_id, created_at) VALUES (?,?,?)",
+            (row["id"], target_id, created),
+        )
+        # 차단 시 기존 친구 관계·친구 요청을 해제한다.
+        unfriend(con, row["id"], target_id)
+        con.commit()
+        return jsonify(
+            ok=True, blocked=True, target_id=target_id,
+            message="%s님을 차단했습니다. 친구 관계와 대화가 해제됩니다." % target["nickname"],
+            relation=relation_of(con, row["id"], target_id),
+        )
+    finally:
+        con.close()
+
+
+@app.post("/api/unblock")
+def api_unblock():
+    con = get_db()
+    try:
+        row, owner, err = auth(con)
+        if err:
+            return err
+        data = request.get_json(silent=True) or {}
+        target_id = _block_target_id(data)
+        if target_id is None:
+            return err_json("invalid_target", "대상 각성자를 찾을 수 없습니다.")
+        cur = con.execute(
+            "DELETE FROM user_blocks WHERE blocker_id=? AND blocked_id=?", (row["id"], target_id)
+        )
+        con.commit()
+        return jsonify(
+            ok=True, blocked=False, target_id=target_id, removed=bool(cur.rowcount and cur.rowcount > 0),
+            message="차단을 해제했습니다. 다시 친구 요청과 메시지를 보낼 수 있습니다.",
+            relation=relation_of(con, row["id"], target_id),
+        )
+    finally:
+        con.close()
+
+
+@app.get("/api/blocks")
+def api_blocks():
+    con = get_db()
+    try:
+        row, owner, err = auth(con)
+        if err:
+            return err
+        sm = streak_map(con)
+        lm = like_map(con)
+        pm = equipped_pet_map(con)
+        rows = con.execute(
+            "SELECT u.*, ub.created_at AS blocked_at FROM user_blocks ub JOIN users u ON u.id = ub.blocked_id "
+            "WHERE ub.blocker_id=? ORDER BY ub.created_at DESC, u.id DESC", (row["id"],)
+        ).fetchall()
+        out = []
+        for r in rows:
+            u = user_public(r, sm.get(r["id"], (0, 0))[0], lm.get(r["id"], 0), pm.get(r["id"]))
+            u["blocked_at"] = r["blocked_at"]
+            out.append(u)
+        return jsonify(ok=True, blocks=out, count=len(out))
     finally:
         con.close()
 
@@ -3076,7 +3363,7 @@ def api_user(uid):
             detail["penalty_at"] = None
             detail["penalty_amount"] = 0
             is_fr = are_friends(con, row["id"], uid)
-            rel = {"self": False, "friend": bool(is_fr), "outgoing": False, "incoming": False}
+            rel = {"self": False, "friend": bool(is_fr), "outgoing": False, "incoming": False, "blocked": False, "blocked_by": False}
             return jsonify(
                 ok=True, user=detail, relation=rel, quests=None, completed=None,
                 adventure_logs=None, locked=True, is_ai=True,
@@ -4353,6 +4640,8 @@ def api_pets_gift():
             return err_json("not_found", "존재하지 않는 각성자입니다.", 404)
         if target["id"] == row["id"]:
             return err_json("self", "자기 자신에게는 펫을 선물할 수 없습니다.")
+        if is_block_related(con, row["id"], target["id"]):
+            return err_json("blocked", "차단된 상대에게는 펫을 선물할 수 없습니다. 차단을 해제한 뒤 다시 시도해 주세요.", 403, {"blocked": True})
         mana = int(row["mana"] or 0)
         if mana < PET_GIFT_COST:
             return err_json(
@@ -4864,8 +5153,11 @@ def api_chats():
             "SELECT * FROM users WHERE id != ? AND banned=0 ORDER BY xp DESC, id ASC LIMIT 300",
             (row["id"],),
         ).fetchall()
+        hide_ids = block_related_ids(con, row["id"])
         entries = []
         for u in users:
+            if int(u["id"]) in hide_ids:
+                continue
             if owner:
                 allowed = True
             else:
@@ -4892,6 +5184,8 @@ def api_chats():
             })
         # AI 페이스메이커 친구들의 대화방
         for ai in AI_PACE_SPECS:
+            if int(ai["id"]) in hide_ids:
+                continue
             if not are_friends(con, row["id"], ai["id"]):
                 continue
             last = con.execute(
@@ -4983,7 +5277,9 @@ def api_messages_get():
             return err_json("self", "자기 자신과는 대화할 수 없습니다.")
         if peer["banned"] and not owner:
             return err_json("not_found", "존재하지 않는 각성자입니다.", 404)
-        if not can_chat(con, row, peer, owner):
+        blk = block_state_of(con, row["id"], peer_id)
+        blocked = bool(blk["blocked"] or blk["blocked_by"])
+        if not blocked and not can_chat(con, row, peer, owner):
             return err_json("forbidden", "친구끼리만 1:1 채팅을 할 수 있습니다.", 403)
         after = request.args.get("after")
         if after is not None and str(after).strip() != "":
@@ -5017,7 +5313,8 @@ def api_messages_get():
             ok=True,
             peer=user_public(peer, streak_for(con, peer_id)[0], like_count(con, peer_id), equipped_pet_brief(con, peer_id)),
             relation=relation_of(con, row["id"], peer_id),
-            messages=out, can_chat=True,
+            messages=out, can_chat=(not blocked), blocked=blocked,
+            blocked_by_me=bool(blk["blocked"]), blocked_by_them=bool(blk["blocked_by"]),
         )
     finally:
         con.close()
@@ -5040,6 +5337,8 @@ def api_messages_post():
             return err_json("empty", "메시지를 입력해 주세요.")
         if len(body) > 300:
             return err_json("too_long", "메시지는 300자 이하로 입력해 주세요.")
+        if peer_id != row["id"] and is_block_related(con, row["id"], peer_id):
+            return err_json("blocked", "차단된 상대와는 메시지를 보낼 수 없습니다. 차단을 해제한 뒤 다시 시도해 주세요.", 403, {"blocked": True})
         raw_body = body
         body = mask_profanity(body)
         body_filtered = body != raw_body
@@ -5801,6 +6100,12 @@ def api_admin_chats():
 # PWA 정적 파일 서빙 (외부 웹 배포용)
 # ---------------------------------------------------------------------------
 
+# 설명서·외부 호출용 별칭 라우트 (실제 구현과 동일한 핸들러)
+app.add_url_rule("/api/chat/send", "api_chat_send_alias", api_messages_post, methods=["POST"])
+app.add_url_rule("/api/friend/request", "api_friend_request_alias", api_friends_request, methods=["POST"])
+app.add_url_rule("/api/gift/send", "api_gift_send_alias", api_pets_gift, methods=["POST"])
+app.add_url_rule("/api/study/live", "api_study_live_alias", api_study_live, methods=["GET"])
+
 @app.get("/")
 @app.get("/index.html")
 def pwa_index():
@@ -5888,341 +6193,3 @@ def pwa_healthz_db():
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "5055")), debug=False)
-  # ---------------------------------------------------------------------------
-# Turso(libSQL) 원격 DB 어댑터 — 순수 파이썬 Hrana v2(HTTP /v2/pipeline)
-#   · 외부 네이티브 모듈 없이 표준 라이브러리(http.client)만 사용한다.
-#   · 프로세스당 HTTPS keep-alive 연결 1개를 공유(RLock)하고, 문장은 서버에서
-#     즉시 autocommit 된다. (commit/rollback 은 no-op)
-#   · sqlite3.Row/Connection 과 같은 인터페이스로 감싸 기존 코드를 그대로 쓴다.
-# ---------------------------------------------------------------------------
-
-class _Row:
-    """sqlite3.Row 호환 행 객체."""
-    __slots__ = ("_keys", "_values", "_index")
-
-    def __init__(self, keys, values):
-        self._keys = tuple(keys)
-        self._values = tuple(values)
-        self._index = {k: i for i, k in enumerate(self._keys)}
-
-    def keys(self):
-        return list(self._keys)
-
-    def __getitem__(self, key):
-        if isinstance(key, (int, slice)):
-            return self._values[key]
-        idx = self._index.get(key)
-        if idx is None:
-            raise IndexError("No item with that key")
-        return self._values[idx]
-
-    def __iter__(self):
-        return iter(self._values)
-
-    def __len__(self):
-        return len(self._values)
-
-    def __repr__(self):
-        return "Row(%r)" % (self._values,)
-
-
-class _DBError(RuntimeError):
-    """Turso 서버가 돌려준 SQL/연결 오류."""
-
-    def __init__(self, message, code=""):
-        super().__init__(message)
-        self.code = code
-
-
-class _RemoteCursor:
-    """실행 결과를 sqlite3.Cursor 처럼 감싼다."""
-
-    def __init__(self, cols=None, rows=None, affected=0, lastrowid=None):
-        self._cols = tuple(cols or ())
-        self._rows = list(rows or ())
-        self._pos = 0
-        self._affected = affected
-        self._lastrowid = lastrowid
-
-    @property
-    def description(self):
-        if not self._cols:
-            return None
-        return tuple((c, None, None, None, None, None, None) for c in self._cols)
-
-    @property
-    def lastrowid(self):
-        return self._lastrowid
-
-    @property
-    def rowcount(self):
-        return -1 if self._cols else self._affected
-
-    def _wrap(self, values):
-        return None if values is None else _Row(self._cols, values)
-
-    def fetchone(self):
-        if self._pos >= len(self._rows):
-            return None
-        r = self._rows[self._pos]
-        self._pos += 1
-        return self._wrap(r)
-
-    def fetchmany(self, size=None):
-        size = 1 if size is None else size
-        out = []
-        for _ in range(size):
-            r = self.fetchone()
-            if r is None:
-                break
-            out.append(r)
-        return out
-
-    def fetchall(self):
-        out = [self._wrap(r) for r in self._rows[self._pos:]]
-        self._pos = len(self._rows)
-        return out
-
-    def __iter__(self):
-        return self
-
-    def __next__(self):
-        r = self.fetchone()
-        if r is None:
-            raise StopIteration
-        return r
-
-    def close(self):
-        pass
-
-
-def _hrana_enc(v):
-    if v is None:
-        return {"type": "null"}
-    if isinstance(v, bool):
-        return {"type": "integer", "value": "1" if v else "0"}
-    if isinstance(v, int):
-        return {"type": "integer", "value": str(v)}
-    if isinstance(v, float):
-        if v != v:
-            return {"type": "null"}
-        return {"type": "float", "value": v}
-    if isinstance(v, str):
-        return {"type": "text", "value": v}
-    if isinstance(v, (bytes, bytearray)):
-        return {"type": "blob", "base64": base64.b64encode(bytes(v)).decode("ascii")}
-    if isinstance(v, datetime):
-        return {"type": "text", "value": v.isoformat()}
-    return {"type": "text", "value": str(v)}
-
-
-def _hrana_dec(v):
-    t = v.get("type")
-    if t == "null":
-        return None
-    if t == "integer":
-        return int(v.get("value"))
-    if t == "float":
-        raw = v.get("value")
-        return float("nan") if raw is None else float(raw)
-    if t == "text":
-        return v.get("value")
-    if t == "blob":
-        s = v.get("base64") or ""
-        return base64.b64decode(s + "=" * (-len(s) % 4))
-    return None
-
-
-_hr_lock = threading.RLock()
-_hr_conn = None
-_hr_depth = threading.local()
-
-
-def _hrana_post(payload):
-    """POST /v2/pipeline (HTTPS keep-alive). results 리스트를 돌려준다."""
-    global _hr_conn
-    import http.client
-    import json as _json
-
-    body = _json.dumps(payload)
-    headers = {
-        "Content-Type": "application/json",
-        "Authorization": "Bearer " + REMOTE_DB_TOKEN,
-    }
-    last_exc = None
-    for attempt in (0, 1):
-        try:
-            if _hr_conn is None:
-                host = REMOTE_DB_URL.split("://", 1)[-1].strip("/")
-                _hr_conn = http.client.HTTPSConnection(host, 443, timeout=30)
-            _hr_conn.request("POST", "/v2/pipeline", body=body, headers=headers)
-            resp = _hr_conn.getresponse()
-            raw = resp.read()        
-        except (http.client.HTTPException, OSError) as e:
-            last_exc = e
-            try:
-                if _hr_conn is not None:
-                    _hr_conn.close()
-            except Exception:
-                pass
-            _hr_conn = None
-            if attempt == 0:
-                continue
-            raise _DBError("Turso 연결 오류: %r" % (last_exc,))
-        if resp.status != 200:
-            raise _DBError("Turso HTTP %s: %s" % (resp.status, raw[:200].decode("utf-8", "replace")))
-        try:
-            js = _json.loads(raw)
-        except Exception as e:
-            raise _DBError("Turso 응답 해석 실패: %r" % (e,))
-        return js.get("results") or []
-    raise _DBError("Turso 연결 오류: %r" % (last_exc,))
-
-
-def _hrana_stmt(sql, args=(), want_rows=True):
-    return {
-        "type": "execute",
-        "stmt": {
-            "sql": sql,
-            "args": [_hrana_enc(a) for a in (args or ())],
-            "want_rows": bool(want_rows),
-        },
-    }
-
-
-def _hrana_result_to_cursor(res):
-    """execute 결과(JSON) → _RemoteCursor. 오류면 _DBError."""
-    if not isinstance(res, dict):
-        raise _DBError("Turso 응답 형식 오류")
-    if res.get("type") == "error":
-        err = res.get("error") or {}
-        raise _DBError("SQLite error: %s" % (err.get("message") or "unknown"), err.get("code") or "")
-    result = ((res.get("response") or {}).get("result")) or {}
-    cols = [c.get("name") or "" for c in (result.get("cols") or [])]
-    rows = [tuple(_hrana_dec(v) for v in r) for r in (result.get("rows") or [])]
-    rowid = result.get("last_insert_rowid")
-    try:
-        rowid = int(rowid) if rowid is not None else None
-    except Exception:
-        rowid = None
-    return _RemoteCursor(cols, rows, int(result.get("affected_row_count") or 0), rowid)
-
-
-class _RemoteConnection:
-    """sqlite3.Connection 스타일 래퍼 (Hrana v2 HTTP)."""
-
-    def __init__(self, on_close=None):
-        self._on_close = on_close
-        self._closed = False
-
-    def execute(self, sql, parameters=()):
-        results = _hrana_post({"requests": [_hrana_stmt(sql, parameters)]})
-        if not results:
-            raise _DBError("Turso 빈 응답")
-        return _hrana_result_to_cursor(results[0])
-
-    def executemany(self, sql, seq_of_parameters):
-        reqs = [_hrana_stmt(sql, p) for p in seq_of_parameters]
-        if not reqs:
-            return _RemoteCursor()
-        results = _hrana_post({"requests": reqs})
-        total = 0
-        for r in results:
-            c = _hrana_result_to_cursor(r)
-            total += max(0, c._affected)
-        return _RemoteCursor(None, None, total, None)
-
-    def executescript(self, sql_script):
-        results = _hrana_post({"requests": [{"type": "sequence", "sql": sql_script}]})
-        if results and isinstance(results[0], dict) and results[0].get("type") == "error":
-            err = results[0].get("error") or {}
-            raise _DBError("SQLite error: %s" % (err.get("message") or "unknown"), err.get("code") or "")
-        return _RemoteCursor()
-
-    def cursor(self):
-        return _RemoteCursor()
-
-    def commit(self):
-        # 모든 문장이 서버에서 autocommit 된다.
-        pass
-
-    def rollback(self):
-        pass
-
-    def close(self):
-        if self._closed:
-            return
-        self._closed = True
-        if self._on_close is not None:
-            self._on_close()
-
-    @property
-    def in_transaction(self):
-        return False
-
-
-def _release_shared():
-    depth = getattr(_hr_depth, "n", 0) - 1
-    _hr_depth.n = max(0, depth)
-    if depth <= 0:
-        try:
-            _hr_lock.release()
-        except RuntimeError:
-            pass
-
-
-def _connect_remote():
-    """공유 HTTPS keep-alive 연결을 잠그고 sqlite3 스타일 래퍼를 반환한다."""
-    _hr_lock.acquire()
-    _hr_depth.n = getattr(_hr_depth, "n", 0) + 1
-    return _RemoteConnection(on_close=_release_shared)
-
-
-_remote_schema_ready = False
-_remote_schema_lock = threading.Lock()
-
-
-def ensure_db():
-    global _remote_schema_ready
-    if USE_REMOTE_DB:
-        con = _connect_remote()
-        try:
-            con.executescript(SCHEMA)
-            migrate_db(con)
-            _remote_schema_ready = True
-            print("[db] ensure_db ok (remote Turso HTTP)", file=sys.stderr, flush=True)
-        finally:
-            con.close()
-        return
-    os.makedirs(DATA_DIR, exist_ok=True)
-    con = sqlite3.connect(DB_PATH, timeout=20)
-    try:
-        con.executescript(SCHEMA)
-        con.commit()
-        migrate_db(con)
-    finally:
-        con.close()
-
-
-try:
-    ensure_db()
-except Exception as _e:
-    print("[db] ensure_db failed:", repr(_e), file=sys.stderr)
-
-
-def get_db():
-    if USE_REMOTE_DB:
-        if not _remote_schema_ready:
-            with _remote_schema_lock:
-                if not _remote_schema_ready:
-                    try:
-                        ensure_db()
-                    except Exception as _e:
-                        print("[db] ensure_db retry failed:", repr(_e), file=sys.stderr)
-        return _connect_remote()
-    if not os.path.exists(DB_PATH):
-        ensure_db()
-    con = sqlite3.connect(DB_PATH, timeout=20)
-    con.row_factory = sqlite3.Row
-    con.execute("PRAGMA busy_timeout = 15000")
-    return con
