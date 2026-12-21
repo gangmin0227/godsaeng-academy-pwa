@@ -1708,7 +1708,7 @@ html[data-wide] .pet-detail-stage .pet-art { width: 190px; height: 190px; }
 .profile-study-line .psl-dot { width: 8px; height: 8px; border-radius: 50%; }
 .profile-name .ai-tag { margin-left: 6px; vertical-align: middle; font-size: 11px; }
 
-@media (prefers-reduced-motion: reduce) {
+/* 쿠팡 파트너스 배너 */ #ad-banner-bottom { display: flex; flex-direction: column; align-items: center; gap: 8px; margin: 10px auto 0; padding-bottom: calc(var(--tabh) + env(safe-area-inset-bottom, 0px) + 14px); } .coupang-banner-wrap { display: flex; justify-content: center; width: 100%; max-width: 320px; min-height: 80px; overflow: hidden; } .coupang-banner-wrap ins { display: block; max-width: 100%; } .coupang-banner-wrap iframe { max-width: 100%; border: 0; } .ad-disclosure { margin: 0; width: 100%; text-align: center; font-size: 10px; line-height: 1.45; letter-spacing: -.01em; color: #8F8A7E; } html body.has-bottom-ad #app { padding-bottom: 18px; } @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
 </style>
@@ -1745,8 +1745,8 @@ html[data-wide] .pet-detail-stage .pet-art { width: 190px; height: 190px; }
      · 카카오 애드핏: data-ad-unit="DAN-XXXXXXXX"
      자세한 절차는 DEPLOY_AND_MONETIZE.md 참고.
      ================================================================ -->
-<div class="ad-slot top" id="ad-banner-top" aria-label="광고 영역">
-  <div class="ad-placeholder">AD SLOT · 상단 광고 영역 (AdSense / 애드핏 코드 삽입 위치)</div>
+<div class="ad-slot top" id="ad-banner-top" aria-label="광고 영역" hidden>
+  
   <!--
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-XXXXXXXXXXXXXXXX" crossorigin="anonymous"></script>
   <ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-XXXXXXXXXXXXXXXX" data-ad-slot="0000000000" data-ad-format="auto" data-full-width-responsive="true"></ins>
@@ -1774,7 +1774,7 @@ html[data-wide] .pet-detail-stage .pet-art { width: 190px; height: 190px; }
      .ad-placeholder div를 지우면 예약 공간이 실제 광고로 바뀝니다.
      ================================================================ -->
 <div class="ad-slot bottom" id="ad-banner-bottom" aria-label="광고 영역">
-  <div class="ad-placeholder">AD SLOT · 하단 광고 영역 (AdSense / 애드핏 코드 삽입 위치)</div>
+  <div class="coupang-banner-wrap" id="coupang-banner"><script src="https://ads-partners.coupang.com/g.js"></script><script>new PartnersCoupang.G({"id":1070335,"template":"carousel","trackingCode":"AF9776721","width":"320","height":"80","tsource":""});</script></div><p class="ad-disclosure">이 서비스는 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.</p>
   <!--
   <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-XXXXXXXXXXXXXXXX" crossorigin="anonymous"></script>
   <ins class="adsbygoogle" style="display:block" data-ad-client="ca-pub-XXXXXXXXXXXXXXXX" data-ad-slot="0000000000" data-ad-format="auto" data-full-width-responsive="true"></ins>
