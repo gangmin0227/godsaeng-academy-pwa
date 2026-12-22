@@ -50,7 +50,7 @@
     ],
     study: {
       min_session_sec: 60, max_manual_min: 720, max_stopwatch_sec: 86400, max_subjects: 20,
-      subject_colors: ['#C5A15A', '#7D998F', '#A79A7D', '#D4B06A', '#8C9B93', '#E0BE74'],
+      subject_colors: ['#E85D75', '#F59E0B', '#14B8A6', '#3B82F6', '#65A30D', '#8B5CF6', '#EC4899', '#64748B'],
       daily_goal_xp: 20, wrong_note_xp: 15, wrong_review_xp: 10,
       quest_ability_xp: { low: 10, mid: 20, high: 35, extreme: 50 },
       mock_ability_xp: { low: 25, mid: 40, high: 60, extreme: 90 }
@@ -170,6 +170,8 @@
     studyLoading: false,
     studyDate: null,
     studyPick: null,
+    studyView: 'timer',
+    studyRange: 'day',
     noteFilter: 'all',
     petDetailId: null,
     plazaFilter: 'all',
@@ -239,6 +241,79 @@
     if (m && r) return m + '분 ' + r + '초';
     if (m) return m + '분';
     return r + '초';
+  }
+  // v9 시간 표기: 2:27:05 / 44분 8초 / 오전 9:50
+  function fmtHMS(sec) {
+    let s = Math.max(0, Math.floor(Number(sec) || 0));
+    const h = Math.floor(s / 3600); s -= h * 3600;
+    const m = Math.floor(s / 60); const r = s % 60;
+    return h + ':' + String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
+  }
+  function fmtDurKo(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+    const out = [];
+    if (h) out.push(h + '시간');
+    if (m) out.push(m + '분');
+    if (r || !out.length) out.push(r + '초');
+    return out.join(' ');
+  }
+  function fmtDurShort(sec) {
+    const s = Math.max(0, Math.floor(Number(sec) || 0));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    if (h) return h + '시간' + (m ? ' ' + m + '분' : '');
+    if (m) return m + '분';
+    return s + '초';
+  }
+  const DTF_HMS_PARTS = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
+  function kstHMS(ts) {
+    try {
+      const parts = DTF_HMS_PARTS.formatToParts(new Date(ts * 1000));
+      const o = {};
+      parts.forEach(function (p) { o[p.type] = p.value; });
+      let hh = parseInt(o.hour, 10); if (hh === 24) hh = 0;
+      return { h: hh || 0, m: parseInt(o.minute, 10) || 0, s: parseInt(o.second, 10) || 0 };
+    } catch (e) {
+      const d = new Date(ts * 1000);
+      return { h: d.getHours(), m: d.getMinutes(), s: d.getSeconds() };
+    }
+  }
+  function timeInputValue(ts) {
+    const p = kstHMS(ts);
+    return String(p.h).padStart(2, '0') + ':' + String(p.m).padStart(2, '0') + ':' + String(p.s).padStart(2, '0');
+  }
+  function hmKoLabel(ts) {
+    const p = kstHMS(ts);
+    const ampm = p.h < 12 ? '오전' : '오후';
+    const h12 = p.h % 12 || 12;
+    return ampm + ' ' + h12 + ':' + String(p.m).padStart(2, '0');
+  }
+  function parseTimeInput(v) {
+    const m = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(v || '').trim());
+    if (!m) return null;
+    const hh = parseInt(m[1], 10), mm = parseInt(m[2], 10), ss = parseInt(m[3] || '0', 10);
+    if (hh > 23 || mm > 59 || ss > 59) return null;
+    return hh * 3600 + mm * 60 + ss;
+  }
+  function parseIsoUTC(iso) {
+    const p = String(iso || '').split('-');
+    return new Date(Date.UTC(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10)));
+  }
+  function addDaysISO(iso, n) {
+    const d = parseIsoUTC(iso);
+    d.setUTCDate(d.getUTCDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+  const DOW_KO = ['일', '월', '화', '수', '목', '금', '토'];
+  function weekDaysISO(iso) {
+    const d = parseIsoUTC(iso);
+    const dowMon = (d.getUTCDay() + 6) % 7;
+    const mon = addDaysISO(iso, -dowMon);
+    return [0, 1, 2, 3, 4, 5, 6].map(function (i) { return addDaysISO(mon, i); });
+  }
+  function studyDateTitle(iso) {
+    const d = parseIsoUTC(iso);
+    return (d.getUTCMonth() + 1) + '. ' + d.getUTCDate() + ' (' + DOW_KO[d.getUTCDay()] + ')';
   }
   function fmtChatTime(ts) {
     if (dayKey(ts) === dayKey(nowS())) return fmtTimeStamp(ts);
@@ -2077,14 +2152,27 @@
       const start = parseFloat(bar.dataset.start), total = parseFloat(bar.dataset.total);
       bar.style.width = Math.min(100, Math.max(0, 100 * (nowT - start) / Math.max(1, total))) + '%';
     });
-    const tclock = document.getElementById('timer-clock');
-    if (tclock) {
-      const acc = parseFloat(tclock.dataset.timerAcc || '0');
-      const running = tclock.dataset.timerRunning === '1';
-      const st = parseFloat(tclock.dataset.timerStart || '0');
-      const el = Math.max(0, acc + (running ? Math.max(0, nowT - st) : 0));
-      tclock.textContent = String(Math.floor(el / 3600)).padStart(2, '0') + ':' + String(Math.floor((el % 3600) / 60)).padStart(2, '0') + ':' + String(Math.floor(el % 60)).padStart(2, '0');
+    const totalClock = document.getElementById('study-total-clock');
+    if (totalClock) {
+      const base = parseFloat(totalClock.dataset.baseSec || '0');
+      const acc = parseFloat(totalClock.dataset.timerAcc || '0');
+      const running = totalClock.dataset.timerRunning === '1';
+      const st = parseFloat(totalClock.dataset.timerStart || '0');
+      const el = base + Math.max(0, acc + (running ? Math.max(0, nowT - st) : 0));
+      totalClock.textContent = fmtHMS(el);
     }
+    const subjClocks = document.querySelectorAll('.sv-clock');
+    subjClocks.forEach(function (el) {
+      const base = parseFloat(el.dataset.baseSec || '0');
+      if (el.dataset.active === '1') {
+        const acc = parseFloat(el.dataset.timerAcc || '0');
+        const running = el.dataset.timerRunning === '1';
+        const st = parseFloat(el.dataset.timerStart || '0');
+        el.textContent = fmtHMS(base + Math.max(0, acc + (running ? Math.max(0, nowT - st) : 0)));
+      } else {
+        el.textContent = fmtHMS(base);
+      }
+    });
     if (needRerender && State.tab === 'quests' && State.meData) {
       refreshMe().catch(function () {});
     }
@@ -2528,6 +2616,34 @@
     return res;
   }
 
+  // ======================================================================
+  // STUDY VIEW (v9) — 열품타 스타일 빠른 타이머 · 타임라인 · 통계
+  // ======================================================================
+  const STUDY_PLAY_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.2v13.6L19 12z"/></svg>';
+  const STUDY_PAUSE_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6.4" y="5" width="4.2" height="14" rx="1.3"/><rect x="13.4" y="5" width="4.2" height="14" rx="1.3"/></svg>';
+  const STUDY_QUICK_SUBJECTS = ['국어', '수학', '영어', '한국사', '사탐', '과탐', '논술'];
+
+  function studyColorList() {
+    return studyCfg().subject_colors || FALLBACK_CONFIG.study.subject_colors;
+  }
+  function nextSubjectColor(subs) {
+    const colors = studyColorList();
+    const used = {};
+    (subs || []).forEach(function (s) { used[String(s.color || '').toLowerCase()] = true; });
+    for (let i = 0; i < colors.length; i++) if (!used[colors[i].toLowerCase()]) return colors[i];
+    return colors[(subs ? subs.length : 0) % colors.length];
+  }
+  function liveTimerElapsed(timer) {
+    if (!timer) return 0;
+    const acc = Math.max(0, Number(timer.accumulated_sec || 0));
+    return Math.max(0, acc + (timer.running ? Math.max(0, nowS() - timer.started_at) : 0));
+  }
+  function daySessionsSorted(d) {
+    return (d.day_sessions || []).slice().sort(function (a, b) {
+      return (a.started_at - b.started_at) || (a.id - b.id);
+    });
+  }
+
   function renderStudy() {
     const root = document.getElementById('view-study');
     if (!root) return;
@@ -2540,138 +2656,329 @@
       if (!State.studyLoading) loadStudy(State.studyDate || null);
       return;
     }
-    const std = studyCfg();
     const timer = d.timer;
     const subs = d.subjects || [];
     if (!State.studyPick || !subs.some(function (s) { return s.id === State.studyPick; })) {
       State.studyPick = timer ? timer.subject_id : (subs[0] ? subs[0].id : null);
     }
+    // 1) 상단 대형 총 공부시간 타이머 카드 (기존 테스트 구조 유지: 첫 자식 .timer-card)
+    root.append(buildStudyHero(d, timer, subs));
+    // 2) 서브탭(타이머 / 타임라인 / 통계) + 본문
+    const body = h('div', { class: 'study-body', id: 'study-body' });
+    const tabs = h('div', { class: 'study-view-tabs', id: 'study-view-tabs', role: 'tablist' });
+    [['timer', '타이머', '⏱'], ['timeline', '타임라인', '📅'], ['stats', '통계', '📊']].forEach(function (it) {
+      const b = h('button', {
+        type: 'button', class: 'study-view-tab' + ((State.studyView || 'timer') === it[0] ? ' on' : ''),
+        dataset: { studyView: it[0] }, role: 'tab', text: it[2] + ' ' + it[1]
+      });
+      b.addEventListener('click', function () {
+        if ((State.studyView || 'timer') === it[0]) return;
+        State.studyView = it[0];
+        renderStudy();
+        loadStudy(State.studyDate);
+      });
+      tabs.append(b);
+    });
+    body.append(tabs);
+    if (State.studyView === 'timeline') body.append(buildStudyTimeline(d, subs));
+    else if (State.studyView === 'stats') body.append(buildStudyStats(d, subs));
+    else body.append(buildStudyTimerView(d, subs, timer));
+    root.append(body);
+  }
 
-    // ---------- stopwatch card
-    const timerSec = h('section', { class: 'sys timer-card' });
-    timerSec.append(sysHead('STUDY STOPWATCH', '오늘 ' + d.today));
-    const clock = h('div', { class: 'timer-clock' + (timer && timer.running ? ' running' : ''), id: 'timer-clock', text: '00:00:00' });
+  function buildStudyHero(d, timer, subs) {
+    const sec = h('section', { class: 'timer-card study-hero' + (timer && timer.running ? ' is-running' : ''), id: 'study-hero' });
+    const dateRow = h('div', { class: 'sh-date-row' });
+    dateRow.append(h('span', { class: 'sh-date', id: 'study-hero-date', text: studyDateTitle(d.today) }));
+    dateRow.append(h('span', { class: 'sh-today-label', text: '오늘 총 공부시간' }));
+    sec.append(dateRow);
+    const baseToday = d.stats && typeof d.stats.today_sec === 'number' ? d.stats.today_sec : d.day.total_sec;
+    const elapsed = liveTimerElapsed(timer);
+    const clock = h('div', { class: 'study-total-clock', id: 'study-total-clock', text: fmtHMS(baseToday + elapsed) });
+    clock.dataset.baseSec = String(baseToday);
+    clock.dataset.timerAcc = String(timer ? (timer.accumulated_sec || 0) : 0);
+    clock.dataset.timerStart = String(timer ? timer.started_at : 0);
+    clock.dataset.timerRunning = timer && timer.running ? '1' : '0';
+    sec.append(clock);
+    const nowLine = h('div', { class: 'sh-now-line', id: 'study-now-line' });
     if (timer) {
-      clock.dataset.timerStart = String(timer.started_at);
+      const dot = h('span', { class: 'sh-now-dot' + (timer.running ? ' on' : '') });
+      const colorDot = h('span', { class: 'sh-now-color' });
+      colorDot.style.background = timer.subject_color || '#F59E0B';
+      nowLine.append(dot, colorDot);
+      nowLine.append(h('span', { class: 'sh-now-text', text: (timer.running ? '공부 중' : '일시정지') + ' · ' + timer.subject_name }));
+    } else if (subs.length) {
+      nowLine.append(h('span', { class: 'sh-now-dot' }));
+      nowLine.append(h('span', { class: 'sh-now-text', text: '▶ 버튼을 누르면 바로 기록이 시작돼요' }));
+    } else {
+      nowLine.append(h('span', { class: 'sh-now-text', text: '과목을 추가하고 ▶ 버튼으로 시작해 보세요' }));
+    }
+    sec.append(nowLine);
+    if (timer) {
+      const ctrl = h('div', { class: 'timer-controls sh-active-actions' });
+      if (timer.running) {
+        const pauseBtn = h('button', { class: 'btn ghost sm', id: 'timer-pause-btn', text: '⏸ 일시정지' });
+        pauseBtn.addEventListener('click', function () { quickTimerPause(pauseBtn); });
+        ctrl.append(pauseBtn);
+      } else {
+        const resumeBtn = h('button', { class: 'btn primary sm', id: 'timer-resume-btn', text: '▶ 이어서' });
+        resumeBtn.addEventListener('click', function () { quickTimerResume(resumeBtn); });
+        ctrl.append(resumeBtn);
+      }
+      const finishBtn = h('button', { class: 'btn gold sm', id: 'timer-finish-btn', text: '⏹ 저장' });
+      finishBtn.addEventListener('click', function () { finishStopwatch(); });
+      const cancelBtn = h('button', { class: 'btn ghost sm', id: 'timer-cancel-btn', text: '취소' });
+      cancelBtn.addEventListener('click', function () { confirmCancelTimer(); });
+      ctrl.append(finishBtn, cancelBtn);
+      sec.append(ctrl);
+    }
+    return sec;
+  }
+
+  function buildStudyTimerView(d, subs, timer) {
+    const sec = h('section', { class: 'sys study-panel study-timer-view', id: 'study-timer-view' });
+    sec.append(sysHead('SUBJECTS', '과목 ' + subs.length + '개 · ▶ 한 번으로 바로 시작'));
+    if (!subs.length) {
+      sec.append(h('div', { class: 'empty', text: '등록된 과목이 없습니다. 아래 [＋ 과목 추가]로 바로 시작해 보세요.' }));
+    } else {
+      const list = h('div', { class: 'subject-list', id: 'subject-list' });
+      subs.forEach(function (s) { list.append(buildSubjectRow(s, timer)); });
+      sec.append(list);
+    }
+    const addRow = h('div', { class: 'btn-row', style: 'margin-top:10px' });
+    addRow.append(h('button', { class: 'btn ghost subj-add-btn', id: 'subject-add-btn', text: '＋ 과목 추가', onclick: function () { openSubjectSheet(null); } }));
+    sec.append(addRow);
+    sec.append(h('div', { class: 'hint', style: 'margin-top:8px', text: '▶ 를 누르면 즉시 시작 · 다른 과목 ▶ 를 누르면 이전 과목은 자동 저장되고 바로 전환돼요. ⋮ 에서 이름·색상을 바꾸거나 삭제할 수 있어요.' }));
+    return sec;
+  }
+
+  function buildSubjectRow(s, timer) {
+    const isActive = !!(timer && timer.subject_id === s.id);
+    const isRunning = !!(isActive && timer.running);
+    const row = h('div', { class: 'sv-row' + (isActive ? ' active' : ''), dataset: { subjectRow: String(s.id) } });
+    const btn = h('button', {
+      type: 'button', class: 'sv-play' + (isActive && timer && !timer.running ? ' paused' : ''),
+      dataset: { subjectPlay: String(s.id) },
+      'aria-label': isRunning ? s.name + ' 타이머 일시정지' : s.name + ' 타이머 시작',
+      html: isRunning ? STUDY_PAUSE_SVG : STUDY_PLAY_SVG
+    });
+    btn.style.background = s.color || '#F59E0B';
+    btn.addEventListener('click', function () {
+      if (isRunning) quickTimerPause(btn);
+      else if (isActive && timer && !timer.running) quickTimerResume(btn);
+      else quickTimerStart(s);
+    });
+    row.append(btn);
+    row.append(h('span', { class: 'sv-name', text: s.name }));
+    const baseSec = (typeof s.today_sec === 'number') ? s.today_sec : (s.day_sec || 0);
+    const clock = h('span', { class: 'sv-time sv-clock', text: fmtHMS(baseSec + (isActive ? liveTimerElapsed(timer) : 0)) });
+    clock.dataset.baseSec = String(baseSec);
+    clock.dataset.active = isActive ? '1' : '0';
+    if (isActive && timer) {
       clock.dataset.timerAcc = String(timer.accumulated_sec || 0);
+      clock.dataset.timerStart = String(timer.started_at);
       clock.dataset.timerRunning = timer.running ? '1' : '0';
-      const acc = timer.accumulated_sec || 0;
-      const el = Math.max(0, acc + (timer.running ? Math.max(0, nowS() - timer.started_at) : 0));
-      clock.textContent = String(Math.floor(el / 3600)).padStart(2, '0') + ':' + String(Math.floor((el % 3600) / 60)).padStart(2, '0') + ':' + String(Math.floor(el % 60)).padStart(2, '0');
     }
-    timerSec.append(clock);
-    const subLine = h('div', { class: 'timer-sub' });
-    if (timer) {
-      subLine.append(h('span', { class: 'timer-dot' + (timer.running ? ' on' : '') }));
-      subLine.append(document.createTextNode((timer.running ? '집중 중 · ' : '일시정지 · ') + timer.subject_name + (timer.note ? ' · ' + timer.note : '')));
-    } else if (!subs.length) {
-      subLine.textContent = '먼저 아래에서 과목을 추가해 주세요.';
-    } else {
-      subLine.textContent = '과목을 고르고 시작을 누르면 서버에 시간이 저장되어 새로고침해도 타이머가 이어집니다.';
-    }
-    timerSec.append(subLine);
-    if (!timer && subs.length) {
-      const pickWrap = h('div', { class: 'chips', style: 'justify-content:center;margin-top:10px' });
-      subs.forEach(function (s) {
-        const b = h('button', { type: 'button', class: 'chip timer-pick' + (State.studyPick === s.id ? ' on' : ''), dataset: { pickSubject: String(s.id) }, text: s.name });
-        b.addEventListener('click', function () {
-          State.studyPick = s.id;
-          pickWrap.querySelectorAll('.chip').forEach(function (x) { x.classList.remove('on'); });
-          b.classList.add('on');
-        });
-        pickWrap.append(b);
-      });
-      timerSec.append(pickWrap);
-      timerSec.append(h('input', { class: 'input', type: 'text', id: 'timer-note', maxlength: '120', placeholder: '어떤 공부를 할까요? (선택 · 예: 미적분 28번)', style: 'margin-top:10px', autocomplete: 'off' }));
-    }
-    const ctrl = h('div', { class: 'timer-controls' });
-    if (!timer) {
-      const startBtn = h('button', { class: 'btn primary', id: 'timer-start-btn', text: '▶ 스톱워치 시작', disabled: !subs.length });
-      startBtn.addEventListener('click', async function () {
-        if (!State.studyPick) { toast('먼저 과목을 선택해 주세요.', 'warn'); return; }
-        startBtn.disabled = true;
-        const noteEl = document.getElementById('timer-note');
-        const res = await api('POST', 'api/study/timer/start', { subject_id: State.studyPick, note: noteEl ? noteEl.value.trim() : '' });
-        startBtn.disabled = false;
-        if (!res.ok) toast(res.message || '타이머를 시작하지 못했습니다.', 'warn');
-        else toast(res.message || '스톱워치를 시작했습니다.', 'ok');
-        await loadStudy(State.studyDate);
-      });
-      ctrl.append(startBtn);
-    } else if (timer.running) {
-      const pauseBtn = h('button', { class: 'btn gold', id: 'timer-pause-btn', text: '⏸ 일시정지' });
-      pauseBtn.addEventListener('click', async function () {
-        pauseBtn.disabled = true;
-        const res = await api('POST', 'api/study/timer/pause', {});
-        pauseBtn.disabled = false;
-        if (!res.ok) toast(res.message || '일시정지하지 못했습니다.', 'warn');
-        await loadStudy(State.studyDate);
-      });
-      const finishBtn = h('button', { class: 'btn primary', id: 'timer-finish-btn', text: '⏹ 종료하고 저장' });
-      finishBtn.addEventListener('click', function () { finishStopwatch(); });
-      const cancelBtn = h('button', { class: 'btn ghost', id: 'timer-cancel-btn', text: '취소' });
-      cancelBtn.addEventListener('click', function () { confirmCancelTimer(); });
-      ctrl.append(pauseBtn, finishBtn, cancelBtn);
-    } else {
-      const resumeBtn = h('button', { class: 'btn primary', id: 'timer-resume-btn', text: '▶ 이어서 시작' });
-      resumeBtn.addEventListener('click', async function () {
-        resumeBtn.disabled = true;
-        const res = await api('POST', 'api/study/timer/resume', {});
-        resumeBtn.disabled = false;
-        if (!res.ok) toast(res.message || '이어서 시작하지 못했습니다.', 'warn');
-        await loadStudy(State.studyDate);
-      });
-      const finishBtn = h('button', { class: 'btn gold', id: 'timer-finish-btn', text: '⏹ 종료하고 저장' });
-      finishBtn.addEventListener('click', function () { finishStopwatch(); });
-      const cancelBtn = h('button', { class: 'btn ghost', id: 'timer-cancel-btn', text: '취소' });
-      cancelBtn.addEventListener('click', function () { confirmCancelTimer(); });
-      ctrl.append(resumeBtn, finishBtn, cancelBtn);
-    }
-    timerSec.append(ctrl);
-    root.append(timerSec);
+    row.append(clock);
+    const more = h('button', { type: 'button', class: 'sv-more', text: '⋮', dataset: { subjectMenu: String(s.id) }, 'aria-label': s.name + ' 과목 메뉴' });
+    more.addEventListener('click', function () { openSubjectMenu(s); });
+    row.append(more);
+    return row;
+  }
 
-    // ---------- summary + date nav
-    const sumSec = h('section', { class: 'sys' });
-    sumSec.append(sysHead('STUDY SUMMARY', '일 · 주 · 월 학습량 · ' + d.date));
-    const sum = h('div', { class: 'study-summary' });
-    sum.append(statCell('오늘', d.day.total_min + '분', '⏱', '목표 ' + d.day.goal_min + '분 · ' + d.day.pct + '%'));
-    sum.append(statCell('이번 주', d.week.total_min + '분', '📅', d.week.start.slice(5) + ' ~ ' + d.week.end.slice(5)));
-    sum.append(statCell('이번 달', d.month.total_min + '분', '🗓', d.month.key + ' · ' + d.day_sessions.length + '세션'));
-    sumSec.append(sum);
+  function buildStudyTimeline(d, subs) {
+    const wrap = h('div', { class: 'study-panel study-tl', id: 'study-timeline' });
+    const anchor = d.date;
+    const head = h('div', { class: 'tl-head' });
+    const monthNav = h('div', { class: 'tl-month-nav' });
+    const prevW = h('button', { type: 'button', class: 'tl-nav-btn', text: '‹', 'aria-label': '이전 주', dataset: { tlPrevWeek: '1' } });
+    prevW.addEventListener('click', function () { loadStudy(addDaysISO(anchor, -7)); });
+    const nextTarget = addDaysISO(anchor, 7);
+    const nextW = h('button', { type: 'button', class: 'tl-nav-btn', text: '›', 'aria-label': '다음 주', dataset: { tlNextWeek: '1' }, disabled: nextTarget > d.today });
+    nextW.addEventListener('click', function () { if (nextTarget <= d.today) loadStudy(nextTarget); });
+    monthNav.append(prevW, h('span', { class: 'tl-month', id: 'tl-month-label', text: anchor.slice(0, 4) + '년 ' + parseInt(anchor.slice(5, 7), 10) + '월' }), nextW);
+    const todayBtn = h('button', { type: 'button', class: 'btn ghost sm tl-today-btn', text: '오늘', disabled: anchor === d.today, dataset: { tlToday: '1' } });
+    todayBtn.addEventListener('click', function () { loadStudy(d.today); });
+    head.append(monthNav, todayBtn);
+    wrap.append(head);
+    // 주간 날짜 바 (월~일)
+    const week = h('div', { class: 'tl-week', id: 'tl-week' });
+    weekDaysISO(anchor).forEach(function (iso) {
+      const future = iso > d.today;
+      const dt = parseIsoUTC(iso);
+      const b = h('button', {
+        type: 'button',
+        class: 'tl-day' + (iso === anchor ? ' on' : '') + (iso === d.today ? ' today' : '') + (future ? ' future' : ''),
+        dataset: { tlDate: iso }, disabled: future
+      });
+      b.append(h('span', { class: 'dow', text: DOW_KO[dt.getUTCDay()] }));
+      b.append(h('span', { class: 'dnum', text: String(dt.getUTCDate()) }));
+      b.addEventListener('click', function () { if (iso !== State.study.date) loadStudy(iso); });
+      week.append(b);
+    });
+    wrap.append(week);
+
+    const sessions = daySessionsSorted(d);
+    const list = h('div', { class: 'tl-list', id: 'tl-list' });
+    if (!sessions.length) {
+      const empty = h('div', { class: 'tl-empty' });
+      empty.append(h('div', { class: 'tl-empty-ico', text: '📝' }));
+      empty.append(h('div', { text: anchor === d.today ? '오늘 아직 기록된 공부가 없어요. 위의 ▶ 버튼으로 바로 시작하거나, 기록을 추가해 보세요.' : anchor + '에는 기록된 공부가 없어요.' }));
+      list.append(empty);
+    } else {
+      list.append(h('div', { class: 'tl-blank-top', 'aria-hidden': 'true' }));
+    }
+    const nowTs = nowS();
+    let prevEnd = null;
+    sessions.forEach(function (s) {
+      if (prevEnd !== null && (s.started_at - prevEnd) >= 60) {
+        list.append(buildGapRow(prevEnd, s.started_at, false, subs));
+      }
+      list.append(buildTimelineSession(s));
+      prevEnd = s.ended_at;
+    });
+    if (anchor === d.today && prevEnd !== null && (nowTs - prevEnd) >= 60) {
+      list.append(buildGapRow(prevEnd, nowTs, true, subs));
+    }
+    wrap.append(list);
+    const addRow = h('div', { class: 'btn-row', style: 'margin-top:10px' });
+    const addBtn = h('button', { type: 'button', class: 'btn primary grow', id: 'session-add-btn', text: '＋ 공부 기록 추가', dataset: { sessionAdd: '1' } });
+    addBtn.addEventListener('click', function () { openSessionSheet(null, null); });
+    addRow.append(addBtn);
+    wrap.append(addRow);
+    wrap.append(h('div', { class: 'hint', text: '세션 사이의 + 빈 시간을 누르면 그 구간에 바로 기록을 추가할 수 있어요. 각 기록의 ⋮ 메뉴에서 과목·시작/종료 시각 변경이나 삭제가 됩니다.' }));
+    return wrap;
+  }
+
+  function buildGapRow(startTs, endTs, openEnded, subs) {
+    const sec = Math.max(0, Math.round(endTs - startTs));
+    const row = h('div', { class: 'tl-item tl-item-gap' });
+    row.append(h('div', { class: 'tl-timecol', text: hmKoLabel(startTs) }));
+    const body = h('div', { class: 'tl-body' });
+    const btn = h('button', { type: 'button', class: 'tl-gap', dataset: { tlGapStart: String(Math.floor(startTs)), tlGapEnd: String(Math.floor(endTs)) } });
+    btn.append(h('span', { class: 'tl-gap-plus', text: '+' }));
+    btn.append(h('span', { class: 'tl-gap-text', text: fmtDurKo(sec) + (openEnded ? ' (지금까지)' : '') }));
+    btn.append(h('span', { class: 'tl-gap-sub', text: '눌러서 추가' }));
+    btn.addEventListener('click', function () {
+      openSessionSheet(null, { started_at: startTs, ended_at: endTs });
+    });
+    body.append(btn);
+    row.append(body);
+    return row;
+  }
+
+  function buildTimelineSession(s) {
+    const row = h('div', { class: 'tl-item', dataset: { sessionId: String(s.id) } });
+    row.append(h('div', { class: 'tl-timecol', text: hmKoLabel(s.started_at) }));
+    const body = h('div', { class: 'tl-body' });
+    const card = h('div', { class: 'tl-card' });
+    const bar = h('span', { class: 'tl-bar' });
+    bar.style.background = s.subject_color || '#F59E0B';
+    card.append(bar);
+    const main = h('div', { class: 'tl-main' });
+    main.append(h('div', { class: 'tl-subject', text: s.subject_name }));
+    main.append(h('div', { class: 'tl-dur', text: fmtDurKo(s.duration_sec) + (s.source === 'stopwatch' ? ' · ⏱ 스톱워치' : ' · ✍ 직접 입력') }));
+    if (s.note) main.append(h('div', { class: 'tl-note', text: s.note }));
+    card.append(main);
+    const more = h('button', { type: 'button', class: 'tl-more', text: '⋮', dataset: { sessionMenu: String(s.id) }, 'aria-label': s.subject_name + ' ' + fmtDurKo(s.duration_sec) + ' 기록 메뉴' });
+    more.addEventListener('click', function () { openSessionMenu(s); });
+    card.append(more);
+    body.append(card);
+    row.append(body);
+    return row;
+  }
+
+  function buildStudyStats(d, subs) {
+    const wrap = h('div', { class: 'study-panel study-stats', id: 'study-stats' });
+    const range = State.studyRange || 'day';
+    const sum = h('section', { class: 'sys' });
+    sum.append(sysHead('STUDY SUMMARY', '일 · 주 · 월 학습량 · ' + d.date));
+    const sumGrid = h('div', { class: 'study-summary' });
+    sumGrid.append(statCell('오늘', fmtDurShort(d.day.total_sec), '⏱', d.date));
+    sumGrid.append(statCell('이번 주', fmtDurShort(d.week.total_sec), '📅', d.week.start.slice(5) + ' ~ ' + d.week.end.slice(5)));
+    sumGrid.append(statCell('이번 달', fmtDurShort(d.month.total_sec), '🗓', d.month.key + ' · ' + d.day_sessions.length + '세션'));
+    sum.append(sumGrid);
     const dateNav = h('div', { class: 'date-nav' });
     const dateInput = h('input', { class: 'input', type: 'date', id: 'study-date-input', value: d.date, max: d.today });
     dateInput.addEventListener('change', function () { if (dateInput.value) loadStudy(dateInput.value); });
     const todayBtn = h('button', { class: 'btn ghost sm', text: '오늘', disabled: d.date === d.today });
     todayBtn.addEventListener('click', function () { loadStudy(d.today); });
     dateNav.append(dateInput, todayBtn);
-    sumSec.append(dateNav);
-    sumSec.append(h('div', { class: 'hint', text: '날짜를 바꾸면 그 날의 학습 세션과 목표 달성률을 봅니다. 모든 날짜는 Asia/Seoul 기준입니다.' }));
+    sum.append(dateNav);
+    wrap.append(sum);
 
-    // ---------- subjects
-    const subjSec = h('section', { class: 'sys' });
-    subjSec.append(sysHead('SUBJECTS', '과목 · 목표 ' + subs.length + '/' + (std.max_subjects || 20)));
-    if (!subs.length) {
-      subjSec.append(h('div', { class: 'empty', text: '등록된 과목이 없습니다. [＋ 과목 추가]로 국어·수학·영어·탐구·논술 같은 과목을 추가해 보세요.' }));
+    // 일/주/월 집계
+    const agg = h('section', { class: 'sys' });
+    agg.append(sysHead('TIMELINE STATS', '일 / 주 / 월 전환'));
+    const rangeBar = h('div', { class: 'st-range', id: 'study-range-tabs', role: 'tablist' });
+    [['day', '일'], ['week', '주'], ['month', '월']].forEach(function (it) {
+      const b = h('button', { type: 'button', class: 'st-range-btn' + (range === it[0] ? ' on' : ''), dataset: { studyRange: it[0] }, role: 'tab', text: it[1] });
+      b.addEventListener('click', function () {
+        if ((State.studyRange || 'day') === it[0]) return;
+        State.studyRange = it[0];
+        renderStudy();
+      });
+      rangeBar.append(b);
+    });
+    agg.append(rangeBar);
+    let totalSec, rangeLabel, subSecOf;
+    if (range === 'week') {
+      totalSec = d.week.total_sec;
+      rangeLabel = d.week.start + ' ~ ' + d.week.end + ' 주간';
+      subSecOf = function (s) { return s.week_sec || 0; };
+    } else if (range === 'month') {
+      totalSec = d.month.total_sec;
+      rangeLabel = d.month.key + ' 월간';
+      subSecOf = function (s) { return s.month_sec || 0; };
     } else {
-      const grid = h('div', { class: 'subject-grid' });
-      subs.forEach(function (s) { grid.append(subjectCard(s, d)); });
-      subjSec.append(grid);
+      totalSec = d.day.total_sec;
+      rangeLabel = d.date + ' 일간';
+      subSecOf = function (s) { return s.day_sec || 0; };
     }
-    subjSec.append(h('div', { class: 'btn-row' }, h('button', { class: 'btn primary grow', id: 'subject-add-btn', text: '＋ 과목 추가', onclick: function () { openSubjectSheet(null); } })));
-    // v8: 스톱워치 → 과목 → 요약 순서로 배치해 처음 쓸 때 바로 과목을 고를 수 있게 정리
-    root.append(subjSec, sumSec);
+    const totalBox = h('div', { class: 'st-total' });
+    totalBox.append(h('div', { class: 'st-total-time', id: 'study-stats-total', text: fmtHMS(totalSec) }));
+    totalBox.append(h('div', { class: 'st-total-sub', text: rangeLabel + ' · ' + fmtDurKo(totalSec) }));
+    agg.append(totalBox);
+    if (!subs.length) {
+      agg.append(h('div', { class: 'empty', text: '표시할 과목이 없습니다.' }));
+    } else {
+      const subList = h('div', { class: 'st-sub', id: 'study-stats-subjects' });
+      const rows = subs.map(function (s) { return { s: s, sec: Math.max(0, Number(subSecOf(s) || 0)) }; });
+      rows.sort(function (a, b) { return b.sec - a.sec || a.s.id - b.s.id; });
+      rows.forEach(function (r2) {
+        const pct = totalSec > 0 ? Math.round(r2.sec * 1000 / totalSec) / 10 : 0;
+        const row = h('div', { class: 'st-sub-row', dataset: { statsSubject: String(r2.s.id) } });
+        const head = h('div', { class: 'st-sub-head' });
+        const dot = h('span', { class: 'st-sub-dot' });
+        dot.style.background = r2.s.color || '#F59E0B';
+        head.append(dot);
+        head.append(h('span', { class: 'st-sub-name', text: r2.s.name }));
+        head.append(h('span', { class: 'st-sub-time', text: fmtHMS(r2.sec) }));
+        head.append(h('span', { class: 'st-sub-pct', text: pct + '%' }));
+        row.append(head);
+        const bar = h('div', { class: 'st-bar' });
+        const fill = h('i');
+        fill.style.background = r2.s.color || '#F59E0B';
+        fill.style.width = (r2.sec > 0 ? Math.max(3, Math.min(100, pct)) : 0) + '%';
+        bar.append(fill); row.append(bar);
+        subList.append(row);
+      });
+      agg.append(subList);
+    }
+    wrap.append(agg);
 
-    // ---------- week chart + month heat
+    // 주간 막대 + 월간 히트맵 (기존 기능 유지)
     const chartSec = h('section', { class: 'sys' });
-    chartSec.append(sysHead('WEEKLY · MONTHLY', d.week.start.slice(5) + ' ~ ' + d.week.end.slice(5) + ' · 이번 주 ' + d.week.total_min + '분'));
+    chartSec.append(sysHead('WEEKLY · MONTHLY', d.week.start.slice(5) + ' ~ ' + d.week.end.slice(5) + ' · 이번 주 ' + fmtDurKo(d.week.total_sec)));
     const bars = h('div', { class: 'chart-bars' });
-    let maxMin = 10;
-    d.week_series.forEach(function (x) { if (x.min > maxMin) maxMin = x.min; });
+    let maxSec = 600;
+    d.week_series.forEach(function (x) { if (x.sec > maxSec) maxSec = x.sec; });
     d.week_series.forEach(function (x) {
-      const col = h('div', { class: 'chart-col' + (x.date === d.date ? ' anchor' : '') + (x.is_today ? ' today' : '') });
+      const col = h('button', { type: 'button', class: 'chart-col' + (x.date === d.date ? ' anchor' : '') + (x.is_today ? ' today' : ''), style: 'background:none;border:0;padding:0;cursor:pointer', dataset: { chartDate: x.date }, title: x.date + ' · ' + fmtDurKo(x.sec) });
       col.append(h('span', { class: 'cb-min', text: x.min > 0 ? (x.min + '분') : '' }));
-      col.append(h('div', { class: 'chart-bar', style: 'height:' + (x.min > 0 ? Math.max(8, Math.round(x.min * 76 / maxMin)) : 3) + 'px' }));
+      col.append(h('div', { class: 'chart-bar', style: 'height:' + (x.sec > 0 ? Math.max(8, Math.round(x.sec * 76 / maxSec)) : 3) + 'px' }));
       col.append(h('span', { class: 'cb-day', text: x.weekday }));
+      col.addEventListener('click', function () { loadStudy(x.date); });
       bars.append(col);
     });
     chartSec.append(bars);
@@ -2683,27 +2990,21 @@
       if (x.is_today) cls += ' today';
       if (x.is_anchor) cls += ' anchor';
       if (x.is_future) cls += ' future';
-      const cell = h('button', { type: 'button', class: cls, text: String(x.day), title: x.date + ' · ' + x.min + '분' });
+      const cell = h('button', { type: 'button', class: cls, text: String(x.day), title: x.date + ' · ' + fmtDurKo(x.sec) });
       cell.addEventListener('click', function () { loadStudy(x.date); });
       heat.append(cell);
     });
     chartSec.append(heat);
     chartSec.append(h('div', { class: 'hint', text: '색이 진할수록 그 날 공부한 시간이 많습니다. (1분~ / 1시간~ / 2시간~ / 3시간~)' }));
+    wrap.append(chartSec);
 
-    // ---------- sessions for anchor date
-    const sessSec = h('section', { class: 'sys' });
-    sessSec.append(sysHead('SESSIONS', d.date + ' · ' + d.day.total_min + '분'));
-    sessSec.append(h('div', { class: 'btn-row' }, h('button', { class: 'btn primary grow', id: 'session-add-btn', text: '＋ 학습 시간 직접 입력', onclick: function () { openSessionSheet(null); } })));
-    if (!d.day_sessions.length) {
-      sessSec.append(h('div', { class: 'empty', text: d.date + '에는 기록된 학습 세션이 없습니다.' }));
-    } else {
-      const list = h('div');
-      d.day_sessions.forEach(function (s) { list.append(sessionRow(s)); });
-      sessSec.append(list);
-    }
+    // 오답 노트 (기존 기능 유지)
+    wrap.append(buildWrongNotesSection(d));
+    return wrap;
+  }
 
-    // ---------- wrong notes
-    const notesSec = h('section', { class: 'sys' });
+  function buildWrongNotesSection(d) {
+    const notesSec = h('section', { class: 'sys', id: 'study-wrong-notes' });
     const allNotes = d.wrong_notes || [];
     const openN = allNotes.filter(function (n) { return !n.reviewed; }).length;
     notesSec.append(sysHead('WRONG NOTES', '오답 · 복습 노트 ' + allNotes.length + '개 · 복습 전 ' + openN));
@@ -2721,71 +3022,67 @@
       fNotes.forEach(function (n) { nlist.append(noteCard(n)); });
       notesSec.append(nlist);
     }
-
-    const grid = h('div', { class: 'study-grid' });
-    const colL = h('div', { class: 'col' });
-    const colR = h('div', { class: 'col' });
-    // v8: subjSec 는 위에서 이미 root 에 배치됨 (스톱워치 → 과목 → 요약)
-    colL.append(chartSec);
-    colR.append(sessSec);
-    colR.append(notesSec);
-    grid.append(colL, colR);
-    root.append(grid);
-    // v8: 모험 일지는 '내 정보' 탭으로 이동했습니다.
+    return notesSec;
   }
 
-  function subjectCard(s, d) {
-    const card = h('div', { class: 'subject-card' });
-    const top = h('div', { class: 'subj-top' });
+  function openSubjectMenu(s) {
+    const wrap = h('div', { class: 'qform' });
+    wrap.append(h('div', { class: 'hint', text: '“' + s.name + '” 과목의 이름·색상을 바꾸거나 삭제할 수 있어요.' }));
+    let handle = null;
+    const edit = h('button', { class: 'btn primary big', text: '✏️ 이름 · 색상 변경', dataset: { subjectEdit: String(s.id) } });
+    edit.addEventListener('click', function () { closeSheet(handle); openSubjectSheet(s); });
+    const del = h('button', { class: 'btn danger big', text: '🗑 과목 삭제', dataset: { subjectDel: String(s.id) }, style: 'margin-top:8px' });
+    del.addEventListener('click', function () { closeSheet(handle); confirmDeleteSubject(s); });
+    wrap.append(edit, del);
+    handle = openSheet('과목 관리', wrap, { tag: 'SUBJECT' });
+  }
+
+  function openSessionMenu(s) {
+    const wrap = h('div', { class: 'qform' });
+    const info = h('div', { class: 'hint' });
     const dot = h('span', { class: 'subj-dot' });
-    dot.style.background = s.color; dot.style.color = s.color;
-    top.append(dot, h('span', { class: 'subj-name', text: s.name }));
-    top.append(h('span', { class: 'subj-goal', text: '오늘 ' + s.day_min + '/' + s.daily_goal_min + '분 · 주 ' + s.week_min + '/' + s.weekly_goal_min + '분' }));
-    card.append(top);
-    card.append(h('div', { class: 'gauge' + (s.daily_achieved ? ' done' : '') }, h('i', { style: 'width:' + Math.max(2, Math.min(100, s.daily_pct)) + '%' })));
-    const gl = h('div', { class: 'gauge-line' });
-    gl.append(h('span', { text: s.daily_achieved ? '🎉 오늘 목표 달성!' : '오늘 목표 달성률' }), h('b', { text: s.daily_pct + '%' }));
-    card.append(gl);
-    card.append(h('div', { class: 'gauge' + (s.weekly_pct >= 100 ? ' done' : '') }, h('i', { style: 'width:' + Math.max(2, Math.min(100, s.weekly_pct)) + '%' })));
-    const gl2 = h('div', { class: 'gauge-line' });
-    gl2.append(h('span', { text: '주간 목표 달성률 · 이번 달 ' + s.month_min + '분' }), h('b', { text: s.weekly_pct + '%' }));
-    card.append(gl2);
-    const acts = h('div', { class: 'subj-actions' });
-    const editBtn = h('button', { class: 'btn ghost sm', text: '과목 수정', dataset: { subjectEdit: String(s.id) } });
-    editBtn.addEventListener('click', function () { openSubjectSheet(s); });
-    const delBtn = h('button', { class: 'btn ghost sm', text: '과목 삭제', dataset: { subjectDel: String(s.id) } });
-    delBtn.addEventListener('click', function () { confirmDeleteSubject(s); });
-    acts.append(editBtn, delBtn);
-    card.append(acts);
-    return card;
+    dot.style.background = s.subject_color || '#F59E0B'; dot.style.color = s.subject_color || '#F59E0B';
+    info.append(dot);
+    info.append(document.createTextNode(' ' + s.subject_name + ' · ' + fmtDurKo(s.duration_sec) + ' (' + hmKoLabel(s.started_at) + ' ~ ' + hmKoLabel(s.ended_at) + ')'));
+    wrap.append(info);
+    let handle = null;
+    const edit = h('button', { class: 'btn primary big', text: '✏️ 과목 · 시작/종료 시각 수정', dataset: { sessionEdit: String(s.id) } });
+    edit.addEventListener('click', function () { closeSheet(handle); openSessionSheet(s, null); });
+    const del = h('button', { class: 'btn danger big', text: '🗑 기록 삭제', dataset: { sessionDel: String(s.id) }, style: 'margin-top:8px' });
+    del.addEventListener('click', function () { closeSheet(handle); confirmDeleteSession(s); });
+    wrap.append(edit, del);
+    handle = openSheet('공부 기록 관리', wrap, { tag: 'STUDY SESSION' });
   }
 
-  function sessionRow(s) {
-    const row = h('div', { class: 'session-row' });
-    const main = h('div', { class: 'sr-main' });
-    const top = h('div', { class: 'sr-top' });
-    const dot = h('span', { style: 'color:' + (s.subject_color || '#C5A15A'), text: '●' });
-    const chip = h('span', { class: 'cat-chip' }, dot, h('span', { text: s.subject_name }));
-    top.append(chip);
-    top.append(h('span', { class: 'xp-chip', style: 'margin-left:0', text: s.duration_min + '분' }));
-    top.append(h('span', { class: 'pill ' + (s.source === 'stopwatch' ? 'on' : 'off'), text: s.source === 'stopwatch' ? '⏱ 스톱워치' : '✍ 직접 입력' }));
-    top.append(h('span', { class: 'mono dim', style: 'font-size:10.5px', text: fmtTimeStamp(s.started_at) + '–' + fmtTimeStamp(s.ended_at) }));
-    main.append(top);
-    if (s.note) main.append(h('div', { class: 'sr-sub', text: s.note }));
-    const bits = ['📘 지혜 +' + (s.wisdom_xp || 0) + ' XP'];
-    if (s.bonus_xp) bits.push('⚡ +' + s.bonus_xp + ' XP');
-    if (s.bonus_mana) bits.push('💎 +' + s.bonus_mana);
-    if (s.pet_xp) bits.push('🐾 펫 +' + s.pet_xp + ' XP');
-    main.append(h('div', { class: 'sr-sub mono', style: 'font-size:10.5px;color:var(--dim2)', text: bits.join(' · ') }));
-    row.append(main);
-    const acts = h('div', { class: 'sr-actions' });
-    const eb = h('button', { class: 'btn ghost sm', text: '수정', dataset: { sessionEdit: String(s.id) } });
-    eb.addEventListener('click', function () { openSessionSheet(s); });
-    const db = h('button', { class: 'btn danger sm', text: '삭제', dataset: { sessionDel: String(s.id) } });
-    db.addEventListener('click', function () { confirmDeleteSession(s); });
-    acts.append(eb, db);
-    row.append(acts);
-    return row;
+  async function quickTimerStart(s) {
+    const res = await api('POST', 'api/study/timer/start', { subject_id: s.id, auto_switch: true, note: '' });
+    if (!res.ok) { toast(res.message || '타이머를 시작하지 못했습니다.', 'warn'); await loadStudy(State.studyDate); return; }
+    let msg = '▶ ' + s.name + ' 공부 시작!';
+    if (res.session) {
+      msg = summarizeEvents(res.events, '⏱ ' + res.session.subject_name + ' ' + fmtDurKo(res.session.duration_sec) + ' 자동 저장 · ' + s.name + ' 시작!');
+    } else if (res.discarded_sec) {
+      msg = '이전 과목 ' + fmtDurKo(res.discarded_sec) + '은 1분 미만이라 저장하지 않고 ' + s.name + ' 시작!';
+    }
+    toast(msg, 'ok');
+    if (res.now) State.offset = res.now - Date.now() / 1000;
+    await loadStudy(State.studyDate);
+    refreshMe().catch(function () {});
+  }
+
+  async function quickTimerPause(btn) {
+    if (btn) btn.disabled = true;
+    const res = await api('POST', 'api/study/timer/pause', {});
+    if (btn) btn.disabled = false;
+    if (!res.ok) toast(res.message || '일시정지하지 못했습니다.', 'warn');
+    await loadStudy(State.studyDate);
+  }
+
+  async function quickTimerResume(btn) {
+    if (btn) btn.disabled = true;
+    const res = await api('POST', 'api/study/timer/resume', {});
+    if (btn) btn.disabled = false;
+    if (!res.ok) toast(res.message || '이어서 시작하지 못했습니다.', 'warn');
+    await loadStudy(State.studyDate);
   }
 
   function noteCard(n) {
@@ -2837,8 +3134,9 @@
     const res = await api('POST', 'api/study/timer/finish', {});
     if (!res.ok) { toast(res.message || '세션을 저장하지 못했습니다.', 'warn'); await loadStudy(State.studyDate); return; }
     const s = res.session || {};
-    toast(summarizeEvents(res.events, '⏱ ' + s.subject_name + ' ' + s.duration_min + '분 저장!'), 'ok');
+    toast(summarizeEvents(res.events, '⏱ ' + s.subject_name + ' ' + fmtDurKo(s.duration_sec) + ' 저장!'), 'ok');
     await loadStudy(State.studyDate);
+    refreshMe().catch(function () {});
   }
 
   function confirmCancelTimer() {
@@ -2872,29 +3170,39 @@
   }
 
   function openSubjectSheet(sub) {
-    const std = studyCfg();
     const editing = !!sub;
-    const wrap = h('div', { class: 'qform' });
-    if (!editing) wrap.append(h('div', { class: 'hint', text: '국어·수학·영어·탐구·논술처럼 공부할 과목을 추가하고 하루/주간 목표 시간(분)을 정해 보세요.' }));
+    const colors = studyColorList();
+    let pickedColor = sub ? sub.color : nextSubjectColor(State.study && State.study.subjects);
+    const swatches = colors.slice();
+    if (sub && sub.color && colors.map(function (c) { return c.toLowerCase(); }).indexOf(String(sub.color).toLowerCase()) < 0) swatches.unshift(sub.color);
+    const wrap = h('div', { class: 'qform', id: 'subject-form' });
+    if (!editing) wrap.append(h('div', { class: 'hint', text: '과목 이름만 정하면 끝! 빠른 추천 칩을 눌러 바로 추가해 보세요.' }));
     wrap.append(h('label', { class: 'field-label', text: '과목 이름 (1~20자)' }));
-    const nameIn = h('input', { class: 'input', type: 'text', maxlength: '20', value: sub ? sub.name : '', placeholder: '예: 수학', autocomplete: 'off' });
+    const nameIn = h('input', { class: 'input', type: 'text', id: 'subject-name-input', maxlength: '20', value: sub ? sub.name : '', placeholder: '예: 수학', autocomplete: 'off' });
     wrap.append(nameIn);
-    wrap.append(h('label', { class: 'field-label', text: '하루 목표 시간 (분 · 1~1440)' }));
-    const dailyIn = h('input', { class: 'input', type: 'number', inputmode: 'numeric', min: '1', max: '1440', value: String(sub ? sub.daily_goal_min : 60) });
-    wrap.append(dailyIn);
-    wrap.append(h('label', { class: 'field-label', text: '주간 목표 시간 (분 · 1~10080)' }));
-    const weeklyIn = h('input', { class: 'input', type: 'number', inputmode: 'numeric', min: '1', max: '10080', value: String(sub ? sub.weekly_goal_min : 300) });
-    wrap.append(weeklyIn);
-    let pickedColor = sub ? sub.color : ((std.subject_colors || FALLBACK_CONFIG.study.subject_colors)[0]);
-    wrap.append(h('label', { class: 'field-label', text: '과목 색상' }));
-    const colorWrap = h('div', { class: 'chips' });
-    (std.subject_colors || FALLBACK_CONFIG.study.subject_colors).forEach(function (c) {
-      const b = h('button', { type: 'button', class: 'chip color-chip' + (pickedColor === c ? ' on' : ''), dataset: { color: c } });
-      const dot = h('span', { class: 'subj-dot' }); dot.style.background = c; dot.style.color = c;
-      b.append(dot);
+    wrap.append(h('label', { class: 'field-label', style: 'margin-top:12px', text: '빠른 추천' }));
+    const quick = h('div', { class: 'chips', id: 'subject-quick-chips' });
+    STUDY_QUICK_SUBJECTS.forEach(function (nm) {
+      const b = h('button', { type: 'button', class: 'chip' + (sub && sub.name === nm ? ' on' : ''), text: nm, dataset: { quickSubject: nm } });
+      b.addEventListener('click', function () {
+        nameIn.value = nm;
+        quick.querySelectorAll('.chip').forEach(function (x) { x.classList.remove('on'); });
+        b.classList.add('on');
+        errLine.textContent = '';
+      });
+      quick.append(b);
+    });
+    wrap.append(quick);
+    wrap.append(h('label', { class: 'field-label', style: 'margin-top:14px', text: '과목 색상' }));
+    const colorWrap = h('div', { class: 'subj-palette', id: 'subject-color-palette' });
+    swatches.forEach(function (c) {
+      const b = h('button', {
+        type: 'button', class: 'subj-color' + (String(pickedColor || '').toLowerCase() === c.toLowerCase() ? ' on' : ''),
+        style: { background: c }, dataset: { color: c }, 'aria-label': '색상 ' + c
+      });
       b.addEventListener('click', function () {
         pickedColor = c;
-        colorWrap.querySelectorAll('.chip').forEach(function (x) { x.classList.remove('on'); });
+        colorWrap.querySelectorAll('.subj-color').forEach(function (x) { x.classList.remove('on'); });
         b.classList.add('on');
       });
       colorWrap.append(b);
@@ -2908,21 +3216,19 @@
     submit.addEventListener('click', async function () {
       const name = nameIn.value.trim();
       if (name.length < 1 || name.length > 20) { errLine.textContent = '과목 이름은 1~20자로 입력해 주세요.'; return; }
-      const dg = parseInt(dailyIn.value, 10), wg = parseInt(weeklyIn.value, 10);
-      if (isNaN(dg) || dg < 1 || dg > 1440) { errLine.textContent = '하루 목표는 1~1440분 사이로 입력해 주세요.'; return; }
-      if (isNaN(wg) || wg < 1 || wg > 10080) { errLine.textContent = '주간 목표는 1~10080분 사이로 입력해 주세요.'; return; }
       submit.disabled = true;
-      const payload = { name: name, daily_goal_min: dg, weekly_goal_min: wg, color: pickedColor };
+      const payload = { name: name, color: pickedColor };
       const res = editing
         ? await api('POST', 'api/study/subjects/' + sub.id + '/update', payload)
         : await api('POST', 'api/study/subjects', payload);
       submit.disabled = false;
       if (!res.ok) { errLine.textContent = res.message || '저장하지 못했습니다.'; toast(res.message || '저장하지 못했습니다.', 'warn'); return; }
       closeSheet(handle);
-      toast(summarizeEvents(res.events, res.message || '저장했습니다.'), 'ok');
+      toast(res.message || '저장했습니다.', 'ok');
       await loadStudy(State.studyDate);
       refreshMe().catch(function () {});
     });
+    setTimeout(function () { try { if (!editing) nameIn.focus(); } catch (e) {} }, 80);
   }
 
   function confirmDeleteSubject(s) {
@@ -2940,45 +3246,93 @@
     });
   }
 
-  function openSessionSheet(session) {
+  function openSessionSheet(session, gap) {
     if (!State.study) return;
     const editing = !!session;
     const subs = State.study.subjects || [];
-    if (!subs.length) { toast('먼저 과목을 추가해 주세요.', 'warn'); openSubjectSheet(null); return; }
-    const wrap = h('div', { class: 'qform' });
+    if (!subs.length) { toast('과목을 추가해 주세요.', 'warn'); openSubjectSheet(null); return; }
+    const today = State.study.today;
+    const initialDate = session ? session.study_date : (State.study.date || today);
+    function secToInput(sec) {
+      sec = Math.max(0, Math.floor(sec));
+      return String(Math.floor(sec / 3600)).padStart(2, '0') + ':' + String(Math.floor((sec % 3600) / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+    }
+    let startVal, endVal;
+    if (session) {
+      startVal = timeInputValue(session.started_at);
+      endVal = timeInputValue(session.ended_at);
+    } else if (gap) {
+      startVal = timeInputValue(gap.started_at);
+      endVal = timeInputValue(gap.ended_at);
+    } else if (initialDate === today) {
+      const p = kstHMS(nowS());
+      const nowSec = p.h * 3600 + p.m * 60 + p.s;
+      endVal = secToInput(nowSec);
+      startVal = secToInput(Math.max(0, nowSec - 1800));
+    } else {
+      startVal = '09:00:00';
+      endVal = '09:30:00';
+    }
+    const wrap = h('div', { class: 'qform', id: 'session-form' });
     wrap.append(h('label', { class: 'field-label', text: '과목' }));
-    const sel = subjectSelectChips(session ? session.subject_id : State.studyPick);
+    const sel = subjectSelectChips(session ? session.subject_id : (State.studyPick || subs[0].id));
     wrap.append(sel.el);
-    wrap.append(h('label', { class: 'field-label', text: '학습 시간 (분 · 1~' + (studyCfg().max_manual_min || 720) + ')' }));
-    const durIn = h('input', { class: 'input', type: 'number', inputmode: 'numeric', min: '1', max: String(studyCfg().max_manual_min || 720), value: String(session ? session.duration_min : 30) });
-    wrap.append(durIn);
-    wrap.append(h('label', { class: 'field-label', text: '날짜 (Asia/Seoul)' }));
-    const dateIn = h('input', { class: 'input', type: 'date', value: session ? session.study_date : (State.study.date || State.study.today), max: State.study.today });
+    wrap.append(h('label', { class: 'field-label', style: 'margin-top:12px', text: '날짜 (Asia/Seoul)' }));
+    const dateIn = h('input', { class: 'input', type: 'date', id: 'session-date-input', value: initialDate, max: today });
     wrap.append(dateIn);
-    wrap.append(h('label', { class: 'field-label', text: '메모 (선택)' }));
-    const noteIn = h('input', { class: 'input', type: 'text', maxlength: '120', value: session ? (session.note || '') : '', placeholder: '예: 미적분 28번 예시문항' });
+    const timeRow = h('div', { class: 'time-row' });
+    const startCol = h('div', { class: 'time-col' });
+    startCol.append(h('label', { class: 'field-label', text: '시작 시각' }));
+    const startIn = h('input', { class: 'input', type: 'time', id: 'session-start-input', step: '1', value: startVal });
+    startCol.append(startIn);
+    const endCol = h('div', { class: 'time-col' });
+    endCol.append(h('label', { class: 'field-label', text: '종료 시각' }));
+    const endIn = h('input', { class: 'input', type: 'time', id: 'session-end-input', step: '1', value: endVal });
+    endCol.append(endIn);
+    timeRow.append(startCol, endCol);
+    wrap.append(timeRow);
+    const preview = h('div', { class: 'hint ok', id: 'session-dur-preview', text: '' });
+    wrap.append(preview);
+    function updatePreview() {
+      const sSec = parseTimeInput(startIn.value), eSec = parseTimeInput(endIn.value);
+      if (sSec === null || eSec === null) { preview.textContent = '시작·종료 시각을 입력해 주세요.'; return; }
+      if (eSec <= sSec) { preview.textContent = '종료 시각은 시작 시각보다 뒤여야 해요.'; return; }
+      const sec = eSec - sSec;
+      preview.textContent = '총 ' + fmtDurKo(sec) + ' (' + Math.round(sec / 60) + '분)';
+    }
+    startIn.addEventListener('input', updatePreview); startIn.addEventListener('change', updatePreview);
+    endIn.addEventListener('input', updatePreview); endIn.addEventListener('change', updatePreview);
+    updatePreview();
+    wrap.append(h('label', { class: 'field-label', style: 'margin-top:12px', text: '메모 (선택)' }));
+    const noteIn = h('input', { class: 'input', type: 'text', id: 'session-note-input', maxlength: '120', value: session ? (session.note || '') : '', placeholder: '예: 미적분 28번 예시문항' });
     wrap.append(noteIn);
     const errLine = h('div', { class: 'hint warn', text: '' });
     wrap.append(errLine);
-    const submit = h('button', { class: 'btn primary big', text: editing ? '세션 저장' : '학습 세션 저장' });
+    const submit = h('button', { class: 'btn primary big', text: editing ? '기록 저장' : '기록 추가' });
     wrap.append(h('div', { class: 'btn-row' }, submit));
-    const handle = openSheet(editing ? '학습 세션 수정' : '학습 시간 직접 입력', wrap, { tag: 'STUDY SESSION' });
+    const handle = openSheet(editing ? '공부 기록 수정' : '공부 기록 추가', wrap, { tag: 'STUDY RECORD' });
     submit.addEventListener('click', async function () {
       if (!sel.get()) { errLine.textContent = '과목을 선택해 주세요.'; return; }
-      const dur = parseFloat(durIn.value);
-      const maxMin = studyCfg().max_manual_min || 720;
-      if (isNaN(dur) || dur <= 0) { errLine.textContent = '학습 시간은 1분 이상으로 입력해 주세요.'; return; }
-      if (dur > maxMin) { errLine.textContent = '한 세션은 최대 ' + maxMin + '분까지 기록할 수 있습니다.'; return; }
       if (!dateIn.value) { errLine.textContent = '날짜를 선택해 주세요.'; return; }
+      const sSec = parseTimeInput(startIn.value), eSec = parseTimeInput(endIn.value);
+      const maxMin = studyCfg().max_manual_min || 720;
+      if (sSec === null || eSec === null) { errLine.textContent = '시작·종료 시각을 모두 입력해 주세요.'; return; }
+      if (eSec <= sSec) { errLine.textContent = '종료 시각은 시작 시각보다 뒤여야 합니다.'; return; }
+      const dur = eSec - sSec;
+      if (dur < 60) { errLine.textContent = '학습 시간은 최소 1분 이상이어야 합니다.'; return; }
+      if (dur > maxMin * 60) { errLine.textContent = '한 세션은 최대 ' + maxMin + '분까지 기록할 수 있습니다.'; return; }
       submit.disabled = true;
-      const payload = { subject_id: sel.get(), duration_min: dur, date: dateIn.value, note: noteIn.value.trim() };
+      const payload = {
+        subject_id: sel.get(), date: dateIn.value, note: noteIn.value.trim(),
+        start_time: startIn.value, end_time: endIn.value
+      };
       const res = editing
         ? await api('POST', 'api/study/sessions/' + session.id + '/update', payload)
         : await api('POST', 'api/study/sessions', payload);
       submit.disabled = false;
       if (!res.ok) { errLine.textContent = res.message || '저장하지 못했습니다.'; toast(res.message || '저장하지 못했습니다.', 'warn'); return; }
       closeSheet(handle);
-      toast(summarizeEvents(res.events, res.message || '학습 세션을 저장했습니다.'), 'ok');
+      toast(summarizeEvents(res.events, res.message || '공부 기록을 저장했습니다.'), 'ok');
       await loadStudy(dateIn.value);
       refreshMe().catch(function () {});
     });
@@ -2987,7 +3341,7 @@
   function confirmDeleteSession(s) {
     openConfirm({
       title: '학습 세션 삭제', danger: true, confirmLabel: '세션 삭제', focusInput: false,
-      body: '“' + s.subject_name + ' ' + s.duration_min + '분” 학습 세션을 삭제할까요? 지급된 지혜 +' + (s.wisdom_xp || 0) + ' XP와 보너스 보상도 함께 회수됩니다.',
+      body: '“' + s.subject_name + ' ' + fmtDurKo(s.duration_sec) + '” 학습 세션을 삭제할까요? 지급된 지혜 +' + (s.wisdom_xp || 0) + ' XP와 보너스 보상도 함께 회수됩니다.',
       onConfirm: async function () {
         const res = await api('POST', 'api/study/sessions/' + s.id + '/delete', {});
         if (!res.ok) { toast(res.message || '삭제하지 못했습니다.', 'warn'); return false; }
@@ -3003,7 +3357,7 @@
     if (!State.study) return;
     const editing = !!note;
     const subs = State.study.subjects || [];
-    if (!subs.length) { toast('먼저 과목을 추가해 주세요.', 'warn'); openSubjectSheet(null); return; }
+    if (!subs.length) { toast('과목을 추가해 주세요.', 'warn'); openSubjectSheet(null); return; }
     const wrap = h('div', { class: 'qform' });
     wrap.append(h('label', { class: 'field-label', text: '과목' }));
     const sel = subjectSelectChips(note ? note.subject_id : State.studyPick);
