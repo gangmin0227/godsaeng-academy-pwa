@@ -65,15 +65,17 @@
     ],
     pet: {
       gacha_cost: 30,
+      gacha10_count: 10,
+      gacha10_cost: 300,
       gift_cost: 30,
       sell_reward: 15,
       grades: [
-        { key: 'common', name: '흔함', en: 'Common', rate: 65.0, rate_text: '65%', xp_mult: 1.03, color: '#9A9282' },
-        { key: 'uncommon', name: '일반', en: 'Uncommon', rate: 28.0, rate_text: '28%', xp_mult: 1.06, color: '#667D75' },
-        { key: 'rare', name: '희귀', en: 'Rare', rate: 6.5, rate_text: '6.5%', xp_mult: 1.10, color: '#B3A27C' },
-        { key: 'epic', name: '영웅', en: 'Epic', rate: 0.49, rate_text: '0.49%', xp_mult: 1.18, color: '#C5A15A' },
-        { key: 'legendary', name: '전설', en: 'Legendary', rate: 0.009, rate_text: '0.009%', xp_mult: 1.30, color: '#E0BE74' },
-        { key: 'mythic', name: '신화', en: 'Mythic', rate: 0.001, rate_text: '0.001%', xp_mult: 1.50, color: '#E8E1D2' }
+        { key: 'common', name: '흔함', en: 'Common', rate: 50.0, rate_text: '50%', xp_mult: 1.03, color: '#9A9282' },
+        { key: 'uncommon', name: '일반', en: 'Uncommon', rate: 29.0, rate_text: '29%', xp_mult: 1.06, color: '#667D75' },
+        { key: 'rare', name: '희귀', en: 'Rare', rate: 14.0, rate_text: '14%', xp_mult: 1.10, color: '#B3A27C' },
+        { key: 'epic', name: '영웅', en: 'Epic', rate: 5.0, rate_text: '5%', xp_mult: 1.18, color: '#C5A15A' },
+        { key: 'legendary', name: '전설', en: 'Legendary', rate: 1.5, rate_text: '1.5%', xp_mult: 1.30, color: '#E0BE74' },
+        { key: 'mythic', name: '신화', en: 'Mythic', rate: 0.5, rate_text: '0.5%', xp_mult: 1.50, color: '#E8E1D2' }
       ],
       species: [
         { key: 'pigeon', name: '뚱뚱한 집비둘기', grade: 'common', desc: '간식 냄새를 맡으면 어디든 날아오는 동네 대장' },
@@ -3851,8 +3853,13 @@
     head.append(eqBox);
 
     const cost = pet.gacha_cost || 30;
+    const g10count = pet.gacha10_count || 10;
+    const g10free = Math.min(freeLeft, g10count);
+    const g10price = (g10count - g10free) * cost;
     const canGacha = freeLeft > 0 || (me.mana || 0) >= cost;
+    const canGacha10 = (me.mana || 0) >= g10price;
     const gachaIdleLabel = freeLeft > 0 ? ('🎁 무료 랜덤 펫 뽑기 · ' + freeLeft + '회 남음') : ('🎲 랜덤 펫 뽑기 · ' + cost + ' 💎');
+    const g10IdleLabel = '✨ 10연뽑 · ' + g10price + '\u00A0💎' + (g10free > 0 ? ' (무료 ' + g10free + '회 적용)' : '');
     const gachaBtn = h('button', { class: 'btn gold big gacha-btn', id: 'pet-gacha-btn', disabled: !canGacha, text: gachaIdleLabel });
     gachaBtn.addEventListener('click', async function () {
       if (gachaBtn.disabled) return;
@@ -3864,14 +3871,31 @@
       if (res.message) toast(res.message, 'ok');
       await refreshMe();
     });
+    const g10Btn = h('button', { class: 'btn gold big gacha-btn gacha10-btn', id: 'pet-gacha10-btn', disabled: !canGacha10, text: g10IdleLabel });
+    g10Btn.addEventListener('click', async function () {
+      if (g10Btn.disabled) return;
+      g10Btn.disabled = true; gachaBtn.disabled = true;
+      g10Btn.textContent = '10연 소환 중...';
+      const res = await api('POST', 'api/pets/gacha', { count: g10count });
+      g10Btn.disabled = false; gachaBtn.disabled = false;
+      g10Btn.textContent = g10IdleLabel;
+      if (!res.ok) { toast(res.message || '10연뽑을 하지 못했습니다.', 'warn'); await refreshMe(); return; }
+      if (res.message) toast(res.message, 'ok');
+      await refreshMe();
+      playGacha10Fx(res);
+    });
     if (freeLeft > 0) {
       head.append(h('div', { class: 'free-gacha-banner', id: 'free-gacha-banner' },
         h('span', { class: 'fgb-ico', text: '🎉' }),
         h('span', { text: '가입 축하 무료 펫 뽑기 ' + freeLeft + '회가 남아 있어요! 마석 없이 바로 뽑아보세요. (무료 횟수를 다 쓰면 마석 ' + cost + '개로 뽑습니다)' })));
     }
+    const g10Hint = canGacha10
+      ? ('✨ 10연뽑은 한 번에 ' + g10count + '마리를 소환합니다 (' + (g10free > 0 ? '무료 뽑기 ' + g10free + '회 먼저 차감 후 마석 ' + g10price + ' 💎' : '마석 ' + g10price + ' 💎') + '). 새 확률: 전설 1.5% · 신화 0.5%!')
+      : ('10연뽑에는 마석이 더 필요합니다 (보유 ' + fmtNum(me.mana || 0) + ' / 필요 ' + g10price + ' · ' + (g10count - g10free) + '회 × ' + cost + ' 💎' + (g10free > 0 ? ' · 무료 ' + g10free + '회 먼저 차감' : '') + '). 퀘스트를 완료해 마석을 모아 주세요.');
     head.append(h('div', { class: 'gacha-panel' },
-      gachaBtn,
-      h('div', { class: 'hint', text: canGacha ? (freeLeft > 0 ? '무료 뽑기 ' + freeLeft + '회가 남아 있어 마석이 차감되지 않아요. 퀘스트·학습을 완료하면 장착 중인 펫도 경험치를 얻어 함께 자랍니다.' : '마석 ' + cost + '개를 써서 흔함~신화 6단계 중 무작위 등급의 실제 동물 펫 1마리를 소환합니다. 퀘스트·학습을 완료하면 장착 중인 펫도 경험치를 얻어 함께 자랍니다.') : '마석이 부족합니다 (보유 ' + fmtNum(me.mana || 0) + ' / 필요 ' + cost + '). 퀘스트를 완료하면 난이도별 마석을 받습니다 (하 10 · 중 25 · 상 45 · 극한 70).' })));
+      h('div', { class: 'gacha-row' }, gachaBtn, g10Btn),
+      h('div', { class: 'hint', text: canGacha ? (freeLeft > 0 ? '무료 뽑기 ' + freeLeft + '회가 남아 있어 마석이 차감되지 않아요. 퀘스트·학습을 완료하면 장착 중인 펫도 경험치를 얻어 함께 자랍니다.' : '마석 ' + cost + '개를 써서 흔함~신화 6단계 중 무작위 등급의 실제 동물 펫 1마리를 소환합니다. 퀘스트·학습을 완료하면 장착 중인 펫도 경험치를 얻어 함께 자랍니다.') : '마석이 부족합니다 (보유 ' + fmtNum(me.mana || 0) + ' / 필요 ' + cost + '). 퀘스트를 완료하면 난이도별 마석을 받습니다 (하 10 · 중 25 · 상 45 · 극한 70).' }),
+      h('div', { class: 'hint gacha10-hint' + (canGacha10 ? '' : ' warn'), id: 'gacha10-hint', text: g10Hint })));
 
     const odds = h('div', { class: 'odds-list' });
     petGrades().forEach(function (g) {
@@ -4274,6 +4298,109 @@
     const dismiss = function () { if (fx.parentNode) fx.remove(); };
     fx.addEventListener('click', dismiss);
     setTimeout(dismiss, 5200);
+  }
+
+  // ======================================================================
+  // v11 — 펫 10연뽑: 설렘 연출(최고 등급 색 반짝임) → 10마리 결과 모달(2열 × 5행)
+  // ======================================================================
+  const PET_GRADE_RANK = { common: 0, uncommon: 1, rare: 2, epic: 3, legendary: 4, mythic: 5 };
+
+  function bestGradeOfPets(pets) {
+    let best = 'common';
+    (pets || []).forEach(function (p) {
+      if ((PET_GRADE_RANK[p.grade] || 0) > (PET_GRADE_RANK[best] || 0)) best = p.grade;
+    });
+    return best;
+  }
+
+  function playGacha10Fx(res) {
+    const root = document.getElementById('fx-root');
+    if (!root) { openGacha10Result(res); return; }
+    const pets = res.pets || [];
+    const top = bestGradeOfPets(pets);
+    const fx = h('div', { class: 'fx-gacha10 g-' + top });
+    fx.append(h('div', { class: 'g10-rays' }));
+    fx.append(h('div', { class: 'g10-flash' }));
+    const box = h('div', { class: 'g10-box' });
+    box.append(h('div', { class: 'g-sub mono', text: '[ SYSTEM ]  PET SUMMON ×10' }));
+    box.append(h('div', { class: 'g10-title', text: afterTopTitle(top) }));
+    const eggs = h('div', { class: 'g10-eggs' });
+    for (let i = 0; i < 10; i++) {
+      const e = h('span', { class: 'g10-egg' });
+      e.style.animationDelay = (i * 70) + 'ms';
+      eggs.append(e);
+    }
+    box.append(eggs);
+    const subText = top === 'mythic' ? '무지갯빛 신화의 기운이 감돌고 있습니다...'
+      : (top === 'legendary' ? '황금빛 전설의 기운이 빛나고 있습니다...' : '10개의 알이 반짝이고 있습니다...');
+    box.append(h('div', { class: 'g10-sub mono', text: subText }));
+    fx.append(box);
+    root.append(fx);
+    requestAnimationFrame(function () { fx.classList.add('run'); });
+    let opened = false;
+    const finish = function () {
+      if (opened) return;
+      opened = true;
+      if (fx.parentNode) fx.remove();
+      openGacha10Result(res);
+    };
+    fx.addEventListener('click', finish);
+    const delay = top === 'mythic' ? 1600 : (top === 'legendary' ? 1350 : 1000);
+    if (document.hidden === true) finish();
+    else setTimeout(finish, delay);
+  }
+
+  function afterTopTitle(top) {
+    if (top === 'mythic') return '✦ 신화 ✦';
+    if (top === 'legendary') return '★ 전설 ★';
+    return '10연뽑';
+  }
+
+  function openGacha10Result(res) {
+    const pets = res.pets || [];
+    const top = bestGradeOfPets(pets);
+    const bestPet = pets.find(function (p) { return p.grade === top; }) || pets[0] || {};
+    const bestG = petGradeInfo(bestPet.grade || top);
+    const hasLegend = pets.some(function (p) { return p.grade === 'legendary'; });
+    const hasMyth = pets.some(function (p) { return p.grade === 'mythic'; });
+    const wrap = h('div', { class: 'g10-result' });
+    const head = h('div', { class: 'g10-head hi-' + top, id: 'g10-head' });
+    const title = hasMyth ? '✦ 신화 강림! ✦' : (hasLegend ? '★ 전설 등장! ★' : '소환 완료! 10마리');
+    head.append(h('div', { class: 'g10-head-title', text: title }));
+    head.append(h('div', { class: 'g10-head-sub', text: '최고 등급 ' + bestG.name + ' · 10마리 소환 완료!' }));
+    wrap.append(head);
+
+    const grid = h('div', { class: 'g10-grid', id: 'g10-grid' });
+    pets.forEach(function (p, i) {
+      const card = h('div', { class: 'g10-card pg-' + p.grade + (p.grade === 'legendary' ? ' hi-legendary' : '') + (p.grade === 'mythic' ? ' hi-mythic' : ''), title: (p.species_name || p.name || '') + ' · XP ' + petMultText(p.xp_mult) });
+      card.style.animationDelay = (i * 45) + 'ms';
+      if (p.grade === 'mythic') card.append(h('span', { class: 'g10-hi-badge', text: '✦ 신화' }));
+      else if (p.grade === 'legendary') card.append(h('span', { class: 'g10-hi-badge', text: '★ 전설' }));
+      card.append(petArt(p.species, 60, p.accessory));
+      card.append(petGradeTag(p.grade));
+      card.append(h('div', { class: 'g10-card-name', text: p.name || p.species_name || '' }));
+      grid.append(card);
+    });
+    wrap.append(grid);
+
+    const foot = h('div', { class: 'g10-foot' });
+    const costBits = [];
+    if (res.used_free) costBits.push('무료 뽑기 ' + res.used_free + '회 사용');
+    if (res.cost) costBits.push('마석 -' + fmtNum(res.cost));
+    let footText = (costBits.join(' · ') || '마석 소모 없음') + ' · 남은 마석 ' + fmtNum(res.mana || 0) + ' 💎';
+    if (res.auto_equipped) footText += ' · 첫 펫 자동 장착';
+    foot.append(h('div', { class: 'g10-foot-line', text: footText }));
+    if (Array.isArray(res.title_unlocks) && res.title_unlocks.length) {
+      foot.append(h('div', { class: 'g10-foot-line', text: '🏷 새 칭호: ' + res.title_unlocks.map(function (t) { return t.name; }).join(', ') }));
+    }
+    wrap.append(foot);
+
+    const closeBtn = h('button', { class: 'btn gold g10-close-btn', id: 'g10-close-btn', text: '확인' });
+    const handle = openSheet('✨ 10연뽑 결과', wrap, { tag: 'PET SUMMON ×10' });
+    if (handle && handle.sheet) handle.sheet.classList.add('g10-sheet');
+    closeBtn.addEventListener('click', function () { closeSheet(handle); });
+    wrap.append(h('div', { class: 'btn-row', style: 'justify-content:center' }, closeBtn));
+    return handle;
   }
 
   // ======================================================================
@@ -5626,8 +5753,8 @@
     const me = State.meData && State.meData.me ? State.meData.me : null;
     const freeLeft = me && typeof me.free_gacha_left === 'number' ? me.free_gacha_left : 0;
     const petText = freeLeft > 0
-      ? ('지금 무료 펫 뽑기 ' + freeLeft + '번이 기다리고 있어요! 0.001% 신화 펫에 도전해 보세요!')
-      : '모은 마석으로 0.001% 신화 펫을 뽑아보세요!';
+      ? ('지금 무료 펫 뽑기 ' + freeLeft + '번이 기다리고 있어요! 0.5% 신화 펫에 도전해 보세요!')
+      : '모은 마석으로 0.5% 신화 펫을 뽑아보세요!';
     return [
       { target: '#home-add-card', emoji: '✏️', title: '오늘 할 일 추가', text: '여기에 오늘 할 일을 적고 추가해 보세요!', btn: '다음' },
       { target: '#home-todos', emoji: '💎', title: '완료 & 마석', text: '할 일을 끝내면 마석과 경험치가 쌓여요!', btn: '다음' },

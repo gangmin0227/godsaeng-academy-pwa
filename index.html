@@ -2001,6 +2001,124 @@ html[data-wide] .pet-detail-stage .pet-art { width: 190px; height: 190px; }
 .pet-mini .pet-art, .g-pet .pet-art { border-radius: 50%; background: #141D30; box-shadow: none; }
 .pet-mini .pet-art .pet-img, .g-pet .pet-art .pet-img { width: 100%; height: 100%; }
 .g-pet .pet-art { box-shadow: 0 0 0 2px color-mix(in srgb, var(--pc, #C5A15A) 60%, transparent), 0 0 18px color-mix(in srgb, var(--pc, #C5A15A) 35%, transparent); }
+
+/* ==========================================================================
+   v11 — 펫 10연뽑 버튼 · 설렘 연출 · 결과 모달(2열 × 5행) · 전설/신화 강조
+   ========================================================================== */
+.gacha-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: stretch; }
+.gacha-row .gacha-btn { width: 100%; min-height: 56px; padding: 6px 8px; font-size: 13px; line-height: 1.25; white-space: normal; letter-spacing: 0; border-radius: 16px; }
+.gacha10-btn { position: relative; overflow: hidden; }
+.gacha10-btn:not(:disabled)::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: -60%; width: 40%;
+  background: linear-gradient(100deg, transparent, rgba(255, 248, 230, .55), transparent);
+  transform: skewX(-18deg); animation: g10BtnSheen 2.6s ease-in-out infinite;
+}
+@keyframes g10BtnSheen { 0%, 55% { left: -60%; } 100% { left: 130%; } }
+.gacha10-hint { color: #F0DCA8; }
+.gacha10-hint.warn { color: #E7B9A9; }
+
+.fx-gacha10 { --pc: #C5A15A; position: absolute; inset: 0; pointer-events: auto; cursor: pointer; overflow: hidden;
+  display: flex; align-items: center; justify-content: center;
+  background: radial-gradient(circle at 50% 46%, rgba(19, 26, 41, .94) 0%, rgba(17, 22, 35, .98) 74%);
+  opacity: 0; transition: opacity .18s ease; }
+.fx-gacha10.run { opacity: 1; }
+.fx-gacha10.g-common { --pc: #9A9282; }
+.fx-gacha10.g-uncommon { --pc: #667D75; }
+.fx-gacha10.g-rare { --pc: #B3A27C; }
+.fx-gacha10.g-epic { --pc: #C5A15A; }
+.fx-gacha10.g-legendary { --pc: #E0BE74; }
+.fx-gacha10.g-mythic { --pc: #E8E1D2; }
+.fx-gacha10 .g10-rays { position: absolute; left: 50%; top: 46%; width: 190vmax; height: 190vmax; transform: translate(-50%, -50%);
+  background: conic-gradient(from 0deg, transparent 0deg, var(--pc) 9deg, transparent 21deg, transparent 45deg, var(--pc) 55deg, transparent 67deg, transparent 98deg, var(--pc) 108deg, transparent 120deg, transparent 170deg, var(--pc) 180deg, transparent 192deg, transparent 250deg, var(--pc) 260deg, transparent 272deg, transparent 330deg, var(--pc) 340deg, transparent 352deg);
+  opacity: .26; animation: g10Spin 9s linear infinite; }
+.fx-gacha10.g-rare .g10-rays { opacity: .34; }
+.fx-gacha10.g-epic .g10-rays { opacity: .44; }
+.fx-gacha10.g-legendary .g10-rays { opacity: .62; animation-duration: 5s; }
+.fx-gacha10.g-mythic .g10-rays { opacity: .78; animation: g10Spin 3.6s linear infinite, g10Hue 2.2s linear infinite; }
+@keyframes g10Spin { from { transform: translate(-50%, -50%) rotate(0deg); } to { transform: translate(-50%, -50%) rotate(360deg); } }
+@keyframes g10Hue { from { filter: hue-rotate(0deg) saturate(1.5); } to { filter: hue-rotate(360deg) saturate(1.5); } }
+.fx-gacha10 .g10-flash { position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: radial-gradient(circle at 50% 45%, #FFF8E7 0%, color-mix(in srgb, var(--pc) 85%, #FFF8E7) 20%, transparent 58%);
+  animation: g10Flash .95s ease-out forwards; }
+.fx-gacha10.g-legendary .g10-flash { background: radial-gradient(circle at 50% 45%, #FFF4D0 0%, #E0BE74 24%, transparent 62%); }
+.fx-gacha10.g-mythic .g10-flash { background: radial-gradient(circle at 50% 45%, #FFFFFF 0%, #FFE9A8 16%, #B7E4FF 32%, #E3B8FF 46%, transparent 66%); }
+@keyframes g10Flash { 0% { opacity: 0; } 16% { opacity: .96; } 100% { opacity: 0; } }
+.fx-gacha10 .g10-box { position: relative; text-align: center; padding: 0 20px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.fx-gacha10 .g10-title { font-family: var(--d); font-size: 38px; line-height: 1.05; letter-spacing: .06em; color: #F5F1E9;
+  text-shadow: 0 0 20px var(--pc), 0 0 44px var(--pc); animation: g10Pop .55s cubic-bezier(.16, 1.7, .4, 1) backwards; }
+.fx-gacha10.g-legendary .g10-title { color: #FFE9B0; text-shadow: 0 0 22px #E0BE74, 0 0 48px #E0BE74, 0 0 80px rgba(224, 190, 116, .7); }
+.fx-gacha10.g-mythic .g10-title { color: #FFF6DF; text-shadow: 0 0 18px #FFF, 0 0 36px #FFD15C, 0 0 62px #FF9AD5, 0 0 92px #6CC8FF; }
+@keyframes g10Pop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.fx-gacha10 .g10-eggs { display: flex; gap: 9px; justify-content: center; flex-wrap: wrap; max-width: 264px; margin-top: 4px; }
+.fx-gacha10 .g10-egg { width: 42px; height: 52px; border-radius: 50% 50% 46% 46% / 62% 62% 38% 38%;
+  background: radial-gradient(circle at 36% 28%, #F6E9C5 0%, #D9BC7E 22%, #8A6F3D 58%, #3A2F1C 100%);
+  border: 1.5px solid #EAD9B1; box-shadow: 0 0 14px color-mix(in srgb, var(--pc) 70%, transparent);
+  animation: g10EggShake .62s ease-in-out infinite; transform-origin: 50% 92%; }
+.fx-gacha10.g-legendary .g10-egg { border-color: #FFE9B0; box-shadow: 0 0 18px #E0BE74, 0 0 32px rgba(224, 190, 116, .65); }
+.fx-gacha10.g-mythic .g10-egg { border-color: #FFF; box-shadow: 0 0 18px #FFD15C, 0 0 34px #FF9AD5, 0 0 48px rgba(108, 200, 255, .65); }
+@keyframes g10EggShake { 0%, 100% { transform: rotate(-6deg) translateY(0); } 25% { transform: rotate(7deg) translateY(-5px); } 50% { transform: rotate(-8deg) translateY(1px); } 75% { transform: rotate(8deg) translateY(-4px); } }
+.fx-gacha10 .g10-sub { font-size: 12px; letter-spacing: .05em; color: #EEE2C6; animation: blink 1.05s ease-in-out infinite; }
+
+.sheet.g10-sheet { padding-top: 10px; padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px)); }
+.sheet.g10-sheet .sheet-head { margin-bottom: 6px; }
+.g10-result { display: flex; flex-direction: column; gap: 8px; }
+.g10-result .btn-row { margin-top: 0; }
+.g10-close-btn { width: 100%; min-height: 44px; }
+.g10-head { position: relative; text-align: center; padding: 8px 8px 7px; border: 1px solid rgba(204, 171, 103, .45);
+  background: linear-gradient(180deg, rgba(91, 74, 42, .55), rgba(40, 32, 22, .6)); overflow: hidden;
+  clip-path: polygon(12px 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%, 0 12px); }
+.g10-head-title { font-family: var(--hd); font-size: 21px; line-height: 1.15; letter-spacing: .04em; color: #F4EEE2; text-shadow: 0 0 16px rgba(203, 169, 101, .55); }
+.g10-head-sub { font-size: 11.5px; color: #E6D3AA; margin-top: 4px; }
+.g10-head.hi-epic { border-color: rgba(197, 161, 90, .85); box-shadow: inset 0 0 22px rgba(197, 161, 90, .2); }
+.g10-head.hi-legendary { border-color: #E0BE74; background: radial-gradient(circle at 50% 30%, rgba(224, 190, 116, .4), rgba(48, 36, 18, .78) 72%);
+  box-shadow: 0 0 26px rgba(224, 190, 116, .55), inset 0 0 28px rgba(224, 190, 116, .28); animation: g10GoldPulse 1.7s ease-in-out infinite; }
+.g10-head.hi-legendary .g10-head-title { color: #FFE9B0; text-shadow: 0 0 18px #E0BE74, 0 0 42px rgba(224, 190, 116, .85); }
+.g10-head.hi-legendary .g10-head-sub { color: #FFE2A0; font-weight: 800; }
+.g10-head.hi-mythic { border-color: #FFF6DF; background: linear-gradient(115deg, rgba(255, 143, 143, .42), rgba(255, 209, 92, .42), rgba(143, 227, 176, .42), rgba(108, 200, 255, .42), rgba(195, 155, 255, .46), rgba(255, 154, 213, .42), rgba(255, 143, 143, .42));
+  background-size: 320% 320%; animation: g10RainbowBg 3.2s linear infinite;
+  box-shadow: 0 0 30px rgba(255, 246, 223, .65), 0 0 60px rgba(255, 154, 213, .45), inset 0 0 30px rgba(255, 255, 255, .3); }
+.g10-head.hi-mythic .g10-head-title { color: #FFFDF5; text-shadow: 0 0 14px #FFF, 0 0 30px #FFD15C, 0 0 52px #FF9AD5, 0 0 78px #6CC8FF; }
+.g10-head.hi-mythic .g10-head-sub { color: #FFFDF5; font-weight: 800; text-shadow: 0 0 10px rgba(0, 0, 0, .55); }
+@keyframes g10GoldPulse { 0%, 100% { box-shadow: 0 0 22px rgba(224, 190, 116, .45), inset 0 0 24px rgba(224, 190, 116, .22); } 50% { box-shadow: 0 0 36px rgba(224, 190, 116, .8), inset 0 0 30px rgba(224, 190, 116, .38); } }
+@keyframes g10RainbowBg { 0% { background-position: 0% 50%; } 100% { background-position: 320% 50%; } }
+
+.g10-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.g10-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center;
+  padding: 8px 6px 6px; border: 1px solid color-mix(in srgb, var(--pc, #CBA965) 55%, transparent); border-radius: 4px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--pc, #CBA965) 12%, rgba(19, 25, 39, .88)), rgba(17, 23, 37, .94));
+  box-shadow: inset 0 1px 0 rgba(239, 228, 203, .1), 0 5px 12px rgba(8, 11, 18, .35);
+  animation: g10CardIn .4s cubic-bezier(.16, 1.6, .4, 1) backwards; }
+@keyframes g10CardIn { from { opacity: 0; transform: translateY(10px) scale(.92); } to { opacity: 1; transform: none; } }
+.g10-card.pg-common { --pc: #9A9282; }
+.g10-card.pg-uncommon { --pc: #667D75; }
+.g10-card.pg-rare { --pc: #B3A27C; }
+.g10-card.pg-epic { --pc: #C5A15A; }
+.g10-card.pg-legendary { --pc: #E0BE74; }
+.g10-card.pg-mythic { --pc: #E8E1D2; }
+.g10-card .pet-art { width: 60px; height: 60px; }
+.g10-card .pet-grade-tag { position: absolute; top: 6px; left: 6px; z-index: 2; }
+.g10-card.pg-epic .pet-art { box-shadow: 0 0 0 2px #C5A15A, 0 0 14px rgba(197, 161, 90, .45); }
+.g10-card.pg-legendary .pet-art { box-shadow: 0 0 0 2px #E0BE74, 0 0 20px rgba(224, 190, 116, .75); }
+.g10-card.pg-mythic .pet-art { box-shadow: 0 0 0 2px #E8E1D2, 0 0 22px rgba(232, 225, 210, .8); }
+.g10-card-name { font-family: var(--hd); font-size: 12.5px; color: #F4EEE2; line-height: 1.2; overflow-wrap: anywhere; }
+.g10-card-sub { font-size: 10px; color: var(--dim); line-height: 1.3; }
+.g10-card.hi-legendary { border-color: #E0BE74; border-width: 1.5px;
+  background: linear-gradient(180deg, rgba(104, 82, 40, .9), rgba(36, 30, 20, .96));
+  box-shadow: 0 0 20px rgba(224, 190, 116, .6), 0 0 40px rgba(224, 190, 116, .28), inset 0 0 16px rgba(224, 190, 116, .3); }
+.g10-card.hi-mythic { border: 2px solid transparent;
+  background: linear-gradient(180deg, rgba(64, 50, 40, .94), rgba(22, 26, 44, .97)) padding-box,
+              conic-gradient(from var(--g10a, 0deg), #FF8F8F, #FFD15C, #8FE3B0, #6CC8FF, #C39BFF, #FF9AD5, #FF8F8F) border-box;
+  box-shadow: 0 0 22px rgba(232, 225, 210, .6), 0 0 44px rgba(255, 154, 213, .5), inset 0 0 18px rgba(232, 225, 210, .28);
+  animation: g10CardIn .4s cubic-bezier(.16, 1.6, .4, 1) backwards, g10HueSpin 3.2s linear infinite; }
+@property --g10a { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+@keyframes g10HueSpin { to { --g10a: 360deg; } }
+.g10-hi-badge { position: absolute; top: 5px; right: 5px; font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 3px; background: var(--pc); color: #121825; z-index: 2; }
+.g10-card.hi-mythic .g10-hi-badge { background: linear-gradient(90deg, #FFD15C, #FF9AD5, #6CC8FF); color: #121825; }
+.g10-foot { text-align: center; font-size: 11px; color: #E6D3AA; line-height: 1.4; }
+.g10-foot-line { overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) {
+  .g10-card, .g10-head, .fx-gacha10 .g10-rays, .fx-gacha10 .g10-egg, .gacha10-btn::after { animation: none !important; }
+}
 </style>
 </head>
 <body>

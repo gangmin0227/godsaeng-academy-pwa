@@ -192,24 +192,28 @@ ADVENTURE_BODY_MAX = 2000
 # ---------------------------------------------------------------------------
 
 PET_GACHA_COST = 30
+PET_GACHA10_COUNT = 10  # v11: 10연뽑
+PET_GACHA10_COST = PET_GACHA_COST * PET_GACHA10_COUNT  # v11: 10연뽑 기준 비용 = 300 마석 (무료 뽑기 잔여분은 먼저 차감)
 PET_GIFT_COST = 30
 PET_SELL_REWARD = 15  # 펫 판매 보상 — 등급·종류와 상관없이 항상 +15 마석
 FREE_GACHA_WELCOME = 3  # v8: 가입 축하 무료 펫 뽑기 3회 (계정당 1회, 서버 DB 저장)
 
-# 6단계 실제 동물 기반 수집형 펫 (v4) — 등급이 높을수록 극악 확률 + 화려한 프레임
+# 6단계 실제 동물 기반 수집형 펫 (v4) — v11: 전설·신화 확률 상향(전설 0.009% → 1.5%, 신화 0.001% → 0.5%) + 화려한 프레임
 PET_GRADES = [
-    {"key": "common", "name": "흔함", "en": "Common", "rate": 65.0, "rate_text": "65%", "xp_mult": 1.03, "color": "#9A9282"},
-    {"key": "uncommon", "name": "일반", "en": "Uncommon", "rate": 28.0, "rate_text": "28%", "xp_mult": 1.06, "color": "#667D75"},
-    {"key": "rare", "name": "희귀", "en": "Rare", "rate": 6.5, "rate_text": "6.5%", "xp_mult": 1.10, "color": "#B3A27C"},
-    {"key": "epic", "name": "영웅", "en": "Epic", "rate": 0.49, "rate_text": "0.49%", "xp_mult": 1.18, "color": "#C5A15A"},
-    {"key": "legendary", "name": "전설", "en": "Legendary", "rate": 0.009, "rate_text": "0.009%", "xp_mult": 1.30, "color": "#E0BE74"},
-    {"key": "mythic", "name": "신화", "en": "Mythic", "rate": 0.001, "rate_text": "0.001%", "xp_mult": 1.50, "color": "#E8E1D2"},
+    {"key": "common", "name": "흔함", "en": "Common", "rate": 50.0, "rate_text": "50%", "xp_mult": 1.03, "color": "#9A9282"},
+    {"key": "uncommon", "name": "일반", "en": "Uncommon", "rate": 29.0, "rate_text": "29%", "xp_mult": 1.06, "color": "#667D75"},
+    {"key": "rare", "name": "희귀", "en": "Rare", "rate": 14.0, "rate_text": "14%", "xp_mult": 1.10, "color": "#B3A27C"},
+    {"key": "epic", "name": "영웅", "en": "Epic", "rate": 5.0, "rate_text": "5%", "xp_mult": 1.18, "color": "#C5A15A"},
+    {"key": "legendary", "name": "전설", "en": "Legendary", "rate": 1.5, "rate_text": "1.5%", "xp_mult": 1.30, "color": "#E0BE74"},
+    {"key": "mythic", "name": "신화", "en": "Mythic", "rate": 0.5, "rate_text": "0.5%", "xp_mult": 1.50, "color": "#E8E1D2"},
 ]
 PET_GRADE_MAP = {g["key"]: g for g in PET_GRADES}
+PET_GRADE_ORDER = {g["key"]: i for i, g in enumerate(PET_GRADES)}
+# v11 확률표(합계 100.0%): 흔함 50 · 일반 29 · 희귀 14 · 영웅 5 · 전설 1.5 · 신화 0.5
 # Integer weights over 10,000,000 so the odds add up to exactly 100%.
 PET_GRADE_WEIGHTS = [
-    ("common", 6500000), ("uncommon", 2800000), ("rare", 650000),
-    ("epic", 49000), ("legendary", 900), ("mythic", 100),
+    ("common", 5000000), ("uncommon", 2900000), ("rare", 1400000),
+    ("epic", 500000), ("legendary", 150000), ("mythic", 50000),
 ]
 PET_WEIGHT_TOTAL = 10000000
 
@@ -1292,6 +1296,8 @@ def public_config():
         "avatar_counts": AVATAR_COUNTS,
         "pet": {
             "gacha_cost": PET_GACHA_COST,
+            "gacha10_count": PET_GACHA10_COUNT,
+            "gacha10_cost": PET_GACHA10_COST,
             "free_gacha_welcome": FREE_GACHA_WELCOME,
             "gift_cost": PET_GIFT_COST,
             "sell_reward": PET_SELL_REWARD,
@@ -4771,66 +4777,155 @@ def _auto_equip_if_empty(con, user_id, pet_id):
 
 @app.post("/api/pets/gacha")
 def api_pets_gacha():
+    """v11: 펫 뽑기 — 기본 1회, body/query 의 count=10 이면 10연뽑(300 마석)."""
+    data = request.get_json(silent=True) or {}
+    raw_count = data.get("count", request.args.get("count", 1))
+    if raw_count in (None, ""):
+        raw_count = 1
+    try:
+        count = int(raw_count)
+    except (TypeError, ValueError):
+        count = -1
+    if count not in (1, PET_GACHA10_COUNT):
+        return err_json(
+            "invalid_count",
+            "뽑기 횟수는 1회 또는 %d회만 선택할 수 있습니다." % PET_GACHA10_COUNT,
+            400, {"allowed": [1, PET_GACHA10_COUNT]},
+        )
+    return _pets_gacha_run(count)
+
+
+@app.post("/api/pets/gacha10")
+def api_pets_gacha10():
+    """v11: 10연뽑 전용 별칭 엔드포인트 (내부적으로 /api/pets/gacha count=10 과 동일)."""
+    return _pets_gacha_run(PET_GACHA10_COUNT)
+
+
+def _pets_gacha_run(count):
+    """펫 뽑기 공통 처리(1회 / 10연뽑).
+
+    결제는 '남은 무료 뽑기 횟수 먼저(최대 count회) → 나머지 횟수 × 30 마석' 순서로
+    조건부 UPDATE 한 문장으로 원자적으로 처리한다. WHERE 절에 스냅샷 값(free_gacha_left,
+    mana)을 함께 걸어 동시 요청·중복 차감·음수 차감이 생길 수 없고, 경합으로 0건이면
+    최신 값으로 다시 계산해 재시도한다. 마석이 부족하면 아무것도 차감하지 않는다.
+    """
     con = get_db()
     try:
         row, owner, err = auth(con)
         if err:
             return err
-        mana = int(row["mana"] or 0)
-        free_left = int(row["free_gacha_left"] or 0) if "free_gacha_left" in row.keys() else 0
-        use_free = free_left > 0
-        if not use_free and mana < PET_GACHA_COST:
-            return err_json(
-                "not_enough_mana",
-                "마석이 부족합니다. 퀘스트를 완료해 마석을 모아 주세요. (필요 %d · 보유 %d)" % (PET_GACHA_COST, mana),
-                400, {"need": PET_GACHA_COST, "have": mana},
-            )
-        if use_free:
-            # 무료 뽑기 횟수를 조건부로 1회 차감 — 동시 요청에도 중복 사용 불가
+        uid = row["id"]
+
+        # ---- 1) 원자적 결제 (무료 횟수 먼저 → 나머지 마석) ----
+        used_free = 0
+        paid_cost = 0
+        paid = False
+        last_mana = 0
+        last_free = 0
+        for _attempt in range(4):
+            snap = con.execute("SELECT mana, free_gacha_left FROM users WHERE id=?", (uid,)).fetchone()
+            last_mana = int(snap["mana"] or 0)
+            last_free = int(snap["free_gacha_left"] or 0) if "free_gacha_left" in snap.keys() else 0
+            used_free = max(0, min(last_free, count))
+            paid_cost = (count - used_free) * PET_GACHA_COST
+            if last_mana < paid_cost:
+                return err_json(
+                    "not_enough_mana",
+                    "마석이 부족합니다. 퀘스트를 완료해 마석을 모아 주세요. (필요 %d · 보유 %d)" % (paid_cost, last_mana),
+                    400, {"need": paid_cost, "have": last_mana, "count": count, "free_gacha_left": last_free},
+                )
             upd = con.execute(
-                "UPDATE users SET free_gacha_left = free_gacha_left - 1 WHERE id=? AND free_gacha_left > 0",
-                (row["id"],),
+                "UPDATE users SET free_gacha_left = free_gacha_left - ?, mana = mana - ? "
+                "WHERE id=? AND free_gacha_left=? AND mana >= ?",
+                (used_free, paid_cost, uid, last_free, paid_cost),
             )
-            if getattr(upd, "rowcount", 1) == 0:
-                use_free = False
-                if mana < PET_GACHA_COST:
-                    return err_json(
-                        "not_enough_mana",
-                        "마석이 부족합니다. 퀘스트를 완료해 마석을 모아 주세요. (필요 %d · 보유 %d)" % (PET_GACHA_COST, mana),
-                        400, {"need": PET_GACHA_COST, "have": mana},
-                    )
-                con.execute("UPDATE users SET mana = mana - ? WHERE id=?", (PET_GACHA_COST, row["id"]))
-        else:
-            con.execute("UPDATE users SET mana = mana - ? WHERE id=?", (PET_GACHA_COST, row["id"]))
-        grade_key = roll_pet_grade()
-        grade = PET_GRADE_MAP.get(grade_key, PET_GRADES[0])
-        species = roll_pet_species(grade_key)
+            if getattr(upd, "rowcount", 1) != 0:
+                paid = True
+                break
+        if not paid:
+            return err_json(
+                "gacha_conflict",
+                "다른 뽑기 요청이 동시에 처리되고 있습니다. 잠시 후 다시 시도해 주세요. (마석은 차감되지 않았습니다)",
+                409,
+            )
+
+        # ---- 2) 추첨 & 저장 — 기존 PET_GRADE_WEIGHTS 확률표를 1회씩 count번 그대로 사용 ----
         t = now_ts()
-        cur = con.execute(
-            "INSERT INTO pets (user_id, species, grade, source, from_user_id, obtained_at, equipped) "
-            "VALUES (?,?,?,?,?,?,0)",
-            (row["id"], species["key"], grade_key, "gacha", None, t),
+        drawn = []
+        auto_any = False
+        for _i in range(count):
+            grade_key = roll_pet_grade()
+            grade = PET_GRADE_MAP.get(grade_key, PET_GRADES[0])
+            species = roll_pet_species(grade_key)
+            cur = con.execute(
+                "INSERT INTO pets (user_id, species, grade, source, from_user_id, obtained_at, equipped) "
+                "VALUES (?,?,?,?,?,?,0)",
+                (uid, species["key"], grade_key, "gacha", None, t),
+            )
+            pid = cur.lastrowid
+            auto = _auto_equip_if_empty(con, uid, pid)
+            if auto:
+                auto_any = True
+            pet_row = con.execute("SELECT * FROM pets WHERE id=?", (pid,)).fetchone()
+            drawn.append({"pet": pet_row, "grade": grade, "species": species, "id": pid, "auto": auto})
+
+        # ---- 3) 펫 기록 + 응답 ----
+        if count == 1:
+            d0 = drawn[0]
+            grade0, sp0, pid0 = d0["grade"], d0["species"], d0["id"]
+            use_free0 = used_free > 0
+            msg = "랜덤 펫 뽑기에서 [%s] %s 획득!" % (grade0["name"], sp0["name"])
+            if use_free0:
+                msg += " (가입 축하 무료 뽑기)"
+            _pet_log(
+                con, uid, "gacha",
+                msg + (" (무료 뽑기 · 횟수 -1)" if use_free0 else " (마석 -%d)" % PET_GACHA_COST),
+                pet_id=pid0, species=sp0["key"], grade=grade0["key"],
+                amount=0 if use_free0 else -PET_GACHA_COST, t=t, read=True,
+            )
+            con.commit()
+            fresh = con.execute("SELECT mana, free_gacha_left FROM users WHERE id=?", (uid,)).fetchone()
+            new_mana = int(fresh["mana"] or 0)
+            new_free = int(fresh["free_gacha_left"] or 0) if "free_gacha_left" in fresh.keys() else 0
+            title_unlocks = evaluate_titles(con, uid)
+            return jsonify(
+                ok=True, pet=pet_public(d0["pet"], con), mana=new_mana, cost=paid_cost,
+                used_free=use_free0, free_gacha_left=new_free,
+                auto_equipped=d0["auto"], message=msg, title_unlocks=title_unlocks,
+            )
+
+        best = max(drawn, key=lambda d: PET_GRADE_ORDER.get(d["grade"]["key"], 0))
+        msg = "%d연뽑에서 [%s] %s 외 %d마리 획득!" % (
+            count, best["grade"]["name"], best["species"]["name"], count - 1,
         )
-        pid = cur.lastrowid
-        auto = _auto_equip_if_empty(con, row["id"], pid)
-        pet_row = con.execute("SELECT * FROM pets WHERE id=?", (pid,)).fetchone()
-        msg = "랜덤 펫 뽑기에서 [%s] %s 획득!" % (grade["name"], species["name"])
-        if use_free:
-            msg += " (가입 축하 무료 뽑기)"
+        cost_bits = []
+        if used_free:
+            cost_bits.append("무료 뽑기 %d회" % used_free)
+        if paid_cost:
+            cost_bits.append("마석 -%d" % paid_cost)
         _pet_log(
-            con, row["id"], "gacha",
-            msg + (" (무료 뽑기 · 횟수 -1)" if use_free else " (마석 -%d)" % PET_GACHA_COST),
-            pet_id=pid, species=species["key"], grade=grade_key, amount=0 if use_free else -PET_GACHA_COST, t=t, read=True,
+            con, uid, "gacha",
+            msg + " (" + (" · ".join(cost_bits) if cost_bits else "마석 -0") + ")",
+            pet_id=best["id"], species=best["species"]["key"], grade=best["grade"]["key"],
+            amount=-paid_cost, t=t, read=True,
         )
         con.commit()
-        fresh = con.execute("SELECT mana, free_gacha_left FROM users WHERE id=?", (row["id"],)).fetchone()
+        fresh = con.execute("SELECT mana, free_gacha_left FROM users WHERE id=?", (uid,)).fetchone()
         new_mana = int(fresh["mana"] or 0)
         new_free = int(fresh["free_gacha_left"] or 0) if "free_gacha_left" in fresh.keys() else 0
-        title_unlocks = evaluate_titles(con, row["id"])
+        title_unlocks = evaluate_titles(con, uid)
+        pets_out = [pet_public(d["pet"], con) for d in drawn]
+        grade_keys = [d["grade"]["key"] for d in drawn]
         return jsonify(
-            ok=True, pet=pet_public(pet_row, con), mana=new_mana, cost=(0 if use_free else PET_GACHA_COST),
-            used_free=use_free, free_gacha_left=new_free,
-            auto_equipped=auto, message=msg, title_unlocks=title_unlocks,
+            ok=True, pets=pets_out, count=count,
+            mana=new_mana, cost=paid_cost, used_free=used_free, free_gacha_left=new_free,
+            auto_equipped=auto_any, message=msg, title_unlocks=title_unlocks,
+            best_grade=best["grade"]["key"],
+            highlights={
+                "mythic": grade_keys.count("mythic"),
+                "legendary": grade_keys.count("legendary"),
+                "epic": grade_keys.count("epic"),
+            },
         )
     finally:
         con.close()
