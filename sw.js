@@ -1,9 +1,29 @@
 /* 갓생 아카데미 PWA 서비스 워커
- * 정적 셸(HTML/JS/아이콘/매니페스트)은 캐시하고,
+ * 정적 셸(HTML/JS/아이콘/매니페스트/펫 이미지)은 캐시하고,
  * /api/* 요청은 절대 캐시하지 않고 네트워크로만 보냅니다.
  * 캐시 버전을 바꾸면 새 배포에서 오래된 파일이 정리됩니다.
  */
-const CACHE_NAME = 'godsaeng-academy-v9';
+const CACHE_NAME = 'godsaeng-academy-v10';
+const PET_ASSETS = [
+  '/assets/pets/pigeon.webp',
+  '/assets/pets/alpaca.webp',
+  '/assets/pets/corgi.webp',
+  '/assets/pets/tuxcat.webp',
+  '/assets/pets/otter.webp',
+  '/assets/pets/redpanda.webp',
+  '/assets/pets/arcticfox.webp',
+  '/assets/pets/harpseal.webp',
+  '/assets/pets/quokka.webp',
+  '/assets/pets/snowleopard.webp',
+  '/assets/pets/goldeneagle.webp',
+  '/assets/pets/whitepeacock.webp',
+  '/assets/pets/whitetiger.webp',
+  '/assets/pets/whiteceerdeer.webp',
+  '/assets/pets/kangmin_shadow_knight_v3.webp',
+  '/assets/pets/goldenphoenix.webp',
+  '/assets/pets/whiteserpent.webp',
+  '/assets/pets/kangmin_shadow_monarch_v2.webp'
+];
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -14,7 +34,7 @@ const SHELL_ASSETS = [
   '/icon-512.png',
   '/apple-touch-icon.png',
   '/favicon.ico'
-];
+].concat(PET_ASSETS);
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

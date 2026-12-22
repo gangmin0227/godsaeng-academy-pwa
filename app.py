@@ -224,8 +224,8 @@ PET_SPECIES = [
     {"key": "redpanda", "name": "레서판다", "grade": "uncommon", "desc": "복슬복슬 꼬리로 시험운을 부르는 레서판다"},
     # Rare (희귀)
     {"key": "arcticfox", "name": "북극여우", "grade": "rare", "desc": "눈처럼 흰 털로 추위를 이겨내는 북극여우"},
-    {"key": "snowyowl", "name": "수리부엉이", "grade": "rare", "desc": "밤샘 공부를 함께하는 고요한 부엉이"},
-    {"key": "blackpanther", "name": "흑표범", "grade": "rare", "desc": "어둠 속에서도 빛나는 집중력을 지닌 흑표범"},
+    {"key": "harpseal", "name": "아기 하프물범", "grade": "rare", "desc": "눈처럼 하얀 몸으로 공부 곁을 지켜주는 아기 하프물범"},
+    {"key": "quokka", "name": "쿼카", "grade": "rare", "desc": "세상에서 제일 웃는 얼굴로 합격을 빌어주는 쿼카"},
     # Epic (영웅)
     {"key": "snowleopard", "name": "설표", "grade": "epic", "desc": "눈산의 절벽을 가볍게 오르는 설표"},
     {"key": "goldeneagle", "name": "검독수리", "grade": "epic", "desc": "솟아올라 멀리 내다보는 날카로운 눈의 맹금"},
@@ -233,13 +233,29 @@ PET_SPECIES = [
     # Legendary (전설) — 아름답고 희귀한 동물
     {"key": "whitetiger", "name": "백호", "grade": "legendary", "desc": "눈처럼 흰 털에 금빛 눈동자를 지닌 산신의 호랑이"},
     {"key": "whiteceerdeer", "name": "백색 신수 사슴", "grade": "legendary", "desc": "금빛 뿔을 지닌 백색 신수 사슴"},
-    {"key": "birdofparadise", "name": "극락조", "grade": "legendary", "desc": "황금빛 깃을 펼쳐 보여주는 아름다운 극락조"},
+    {"key": "kangmin_shadow_knight_v3", "name": "그림자 기사 강민", "grade": "legendary", "desc": "어둠의 검을 든 전설의 그림자 기사, 갓생 아카데미를 지키는 수호자"},
     # Mythic (신화)
     {"key": "goldenphoenix", "name": "황금 불사조", "grade": "mythic", "desc": "황금빛 날개로 영원한 불꽃을 지키는 신화의 새"},
     {"key": "whiteserpent", "name": "천년 백사", "grade": "mythic", "desc": "천 년을 살아낸 백색 영물, 금빛 비늘의 뱀"},
-    {"key": "moonwolf", "name": "월광 은랑", "grade": "mythic", "desc": "달빛을 머금은 신화 속 은빛 늑대"},
+    {"key": "kangmin_shadow_monarch_v2", "name": "암흑 군주 강민", "grade": "mythic", "desc": "어둠을 다스리는 신화의 군주, 그림자 군단을 거느린 최강의 존재"},
 ]
 PET_SPECIES_MAP = {s["key"]: s for s in PET_SPECIES}
+# v10: 구 로스터 펫 ID(수리부엉이·흑표범·극락조·월광 은랑) → 새 18종 로스터 호환 별칭.
+#       기존 DB에 남아 있는 펫도 같은 등급의 새 펫으로 자연스럽게 이어진다 (XP·친밀도·이름은 보존).
+PET_SPECIES_ALIAS = {
+    "snowyowl": "harpseal", "blackpanther": "quokka",
+    "birdofparadise": "kangmin_shadow_knight_v3", "moonwolf": "kangmin_shadow_monarch_v2",
+    "owl": "harpseal", "panther": "quokka",
+}
+
+
+def pet_species_info(key):
+    sp = PET_SPECIES_MAP.get(key)
+    if sp is None and key in PET_SPECIES_ALIAS:
+        sp = PET_SPECIES_MAP.get(PET_SPECIES_ALIAS[key])
+    return sp or {"key": key, "name": key or "", "desc": ""}
+
+
 PET_SPECIES_KEYS_BY_GRADE = {}
 for _sp in PET_SPECIES:
     PET_SPECIES_KEYS_BY_GRADE.setdefault(_sp["grade"], []).append(_sp["key"])
@@ -854,11 +870,19 @@ def migrate_db(con):
         con.execute("UPDATE pets SET grade=? WHERE grade=?", (new_g, old_g))
     species_alias = {
         "slime": "pigeon", "chick": "corgi", "neko": "tuxcat", "cloud": "alpaca",
-        "fox": "arcticfox", "wolf": "blackpanther", "owl": "snowyowl",
+        "fox": "arcticfox", "wolf": "quokka", "owl": "harpseal",
         "gumiho": "whitetiger", "phoenix": "goldenphoenix", "dragon": "whiteserpent",
+        # v10: 최종 18종 로스터 교체 — 구 펫 ID를 같은 등급의 새 펫으로 이어 준다
+        "snowyowl": "harpseal", "blackpanther": "quokka",
+        "birdofparadise": "kangmin_shadow_knight_v3", "moonwolf": "kangmin_shadow_monarch_v2",
+        "panther": "quokka",
     }
     for old_s, new_s in species_alias.items():
         con.execute("UPDATE pets SET species=? WHERE species=?", (new_s, old_s))
+        try:
+            con.execute("UPDATE pet_logs SET species=? WHERE species=?", (new_s, old_s))
+        except Exception:
+            pass
     # v4 친구 요청: 옛 일방향 팔로우 → 친구 요청으로 전환 (맞팔은 친구로 유지)
     try:
         frows = con.execute("SELECT follower_id, followee_id FROM follows").fetchall()
@@ -1818,7 +1842,7 @@ def pet_brief(row):
     if row is None:
         return None
     g = PET_GRADE_MAP.get(row["grade"], PET_GRADES[0])
-    sp = PET_SPECIES_MAP.get(row["species"], {"key": row["species"], "name": row["species"], "desc": ""})
+    sp = pet_species_info(row["species"])
     keys = row.keys() if hasattr(row, "keys") else []
     custom = ((row["pet_name"] if "pet_name" in keys else "") or "").strip()
     xp_val = int(row["pet_xp"] or 0) if "pet_xp" in keys else 0
@@ -2551,7 +2575,7 @@ AI_PACE_SPECS = [
     {
         "id": 900101, "nickname": "연세의대지망생", "grade": "A", "xp": 2680, "streak": 12, "title_key": "flame",
         "avatar": {"hair": 1, "face": 2, "outfit": 2, "bg": 0}, "bio": "생명과학II 만점 받고 연세의대 간다.",
-        "pet": {"species": "snowyowl", "grade": "rare", "name": "부엉이 선생", "accessory": "glasses", "pet_xp": 260, "affection": 86},
+        "pet": {"species": "harpseal", "grade": "rare", "name": "물범 선생", "accessory": "glasses", "pet_xp": 260, "affection": 86},
         "base_likes": 42,
         "blocks": [[270, 480, "생명과학II", "#7D998F"], [780, 960, "화학II", "#C5A15A"], [1080, 1350, "수학(미적)", "#D4B06A"]],
     },
@@ -2565,7 +2589,7 @@ AI_PACE_SPECS = [
     {
         "id": 900103, "nickname": "공대생민준", "grade": "A", "xp": 2110, "streak": 6, "title_key": "zoo_owner",
         "avatar": {"hair": 0, "face": 0, "outfit": 1, "bg": 1}, "bio": "미적분은 계산이 아니라 사고다.",
-        "pet": {"species": "blackpanther", "grade": "rare", "name": "블랙", "accessory": "none", "pet_xp": 180, "affection": 70},
+        "pet": {"species": "quokka", "grade": "rare", "name": "블랙", "accessory": "none", "pet_xp": 180, "affection": 70},
         "base_likes": 27,
         "blocks": [[540, 750, "수학(기하)", "#D4B06A"], [840, 1080, "물리학II", "#7D998F"], [1200, 1380, "수학(미적)", "#C5A15A"]],
     },
@@ -2668,7 +2692,7 @@ def ai_live_state(ai, t=None):
 def ai_pet_brief(ai):
     spec = ai.get("pet") or {}
     g = PET_GRADE_MAP.get(spec.get("grade"), PET_GRADES[0])
-    sp = PET_SPECIES_MAP.get(spec.get("species"), {"key": spec.get("species"), "name": spec.get("species"), "desc": ""})
+    sp = pet_species_info(spec.get("species"))
     xp_val = int(spec.get("pet_xp", 0) or 0)
     info = pet_level_info(xp_val)
     acc = spec.get("accessory", "none")
@@ -4910,7 +4934,7 @@ def api_pets_equip():
         con.commit()
         p2 = con.execute("SELECT * FROM pets WHERE id=?", (pet_id,)).fetchone()
         g = PET_GRADE_MAP.get(p2["grade"], PET_GRADES[0])
-        sp = PET_SPECIES_MAP.get(p2["species"], {"name": p2["species"]})
+        sp = pet_species_info(p2["species"])
         pub = pet_public(p2, con)
         return jsonify(
             ok=True, equipped=pub, pet=pub, xp_mult=g["xp_mult"],
@@ -6332,6 +6356,17 @@ def pwa_sw():
     resp = send_from_directory(BASE_DIR, "sw.js", mimetype="application/javascript")
     resp.headers["Cache-Control"] = "no-cache"
     resp.headers["Service-Worker-Allowed"] = "/"
+    return resp
+
+
+@app.get("/assets/pets/<path:filename>")
+def pwa_pet_asset(filename):
+    """v10 도트 픽셀 펫 이미지 (assets/pets/{key}.webp, 18종)."""
+    allowed = {sp["key"] + ".webp" for sp in PET_SPECIES}
+    if filename not in allowed:
+        return err_json("not_found", "페이지를 찾을 수 없습니다.", 404)
+    resp = send_from_directory(os.path.join(BASE_DIR, "assets", "pets"), filename, mimetype="image/webp")
+    resp.headers["Cache-Control"] = "public, max-age=86400"
     return resp
 
 

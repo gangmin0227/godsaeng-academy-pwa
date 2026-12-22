@@ -1934,6 +1934,73 @@ html[data-wide] .pet-detail-stage .pet-art { width: 190px; height: 190px; }
 .time-col { flex: 1; min-width: 0; }
 .time-col .field-label { margin-top: 0; }
 .time-col .input { width: 100%; color-scheme: dark; }
+
+/* ==========================================================================
+   v10 — 390px/360px 상단바 겹침 수정 (브랜드 텍스트 · 계정 pill)
+   브랜드는 원래 크기로 두고, 남는 폭은 계정 pill이 줄어들며 닉네임만 말줄임 처리한다.
+   ========================================================================== */
+#topbar { gap: 6px; padding-left: 9px; padding-right: 9px; }
+.brand { flex: none; min-width: 0; gap: 6px; overflow: visible; }
+.brand .crest { width: 28px; height: 28px; flex: none; }
+.brand .crest svg { width: 28px; height: 28px; display: block; }
+.brand-text { min-width: 0; overflow: hidden; }
+.brand-text b { font-size: clamp(14.5px, 4.1vw, 19px); line-height: 1.15; letter-spacing: .01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.brand-text em { font-size: 8.5px; letter-spacing: .14em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.top-status { flex: 0 1 auto; min-width: 0; margin-left: auto; justify-content: flex-end; gap: 5px; overflow: hidden; }
+.top-pill { flex: 0 1 auto; min-width: 0; max-width: 100%; padding: 0 8px; gap: 4px; font-size: 11px; overflow: hidden; }
+.top-pill .tp-grade { flex: none; font-size: 12px; white-space: nowrap; }
+.top-pill .tp-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-pill .mono { flex: none; white-space: nowrap; }
+.top-pill .penalty-dot { flex: none; }
+#topbar .icon-btn { flex: none; width: 44px; height: 44px; }
+#topbar #legal-btn { font-size: 12px; padding: 0; }
+@media (max-width: 380px) {
+  #topbar { gap: 5px; padding-left: 8px; padding-right: 8px; }
+  #topbar .icon-btn { width: 42px; height: 42px; }
+}
+@media (max-width: 340px) {
+  #topbar { gap: 5px; padding-left: 8px; padding-right: 8px; }
+  .brand .crest { width: 26px; height: 26px; }
+  .brand .crest svg { width: 26px; height: 26px; }
+  .brand-text b { font-size: 14px; }
+  .brand-text em { display: none; }
+  #topbar .icon-btn { width: 40px; height: 40px; }
+}
+
+/* ==========================================================================
+   v10 — 도트 픽셀 펫 18종 이미지 · 숨쉬기 애니메이션 · 등급 프레임
+   ========================================================================== */
+@keyframes petBreathe {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-3%) scale(1.035); }
+}
+.pet-art { background: #141D30; border-radius: 18%; overflow: hidden; }
+.pet-art .pet-img {
+  width: 100%; height: 100%; display: block; object-fit: contain;
+  animation: petBreathe 3.4s ease-in-out infinite;
+  transform-origin: 50% 88%;
+  user-select: none; -webkit-user-select: none; -webkit-user-drag: none;
+  pointer-events: none;
+}
+.pet-art.pet-pixel .pet-img { image-rendering: pixelated; image-rendering: crisp-edges; }
+.pet-art.pet-portrait .pet-img { image-rendering: auto; animation-duration: 4.4s; }
+@media (prefers-reduced-motion: reduce) { .pet-art .pet-img { animation: none; } }
+
+/* 등급별 은은한 테두리 프레임 (카드 · 상세 · 가챠) */
+.pet-item .pet-art, .pet-detail-stage .pet-art, .g-pet .pet-art {
+  border-radius: 20%;
+  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--pc, #C5A15A) 52%, rgba(20, 29, 48, .92)), 0 5px 12px rgba(8, 11, 18, .35);
+}
+.pet-item.pg-epic .pet-art, .pet-detail-stage.pg-epic .pet-art, .fx-gacha.g-epic .g-pet .pet-art { box-shadow: 0 0 0 2px #C5A15A, 0 0 14px rgba(197, 161, 90, .42); }
+.pet-item.pg-legendary .pet-art, .pet-detail-stage.pg-legendary .pet-art, .fx-gacha.g-legendary .g-pet .pet-art { box-shadow: 0 0 0 2px #E0BE74, 0 0 18px rgba(224, 190, 116, .5); }
+.pet-item.pg-mythic .pet-art, .pet-detail-stage.pg-mythic .pet-art, .fx-gacha.g-mythic .g-pet .pet-art { box-shadow: 0 0 0 2px #E8E1D2, 0 0 20px rgba(232, 225, 210, .55); }
+.pet-item.pg-uncommon .pet-art { box-shadow: 0 0 0 1.5px rgba(102, 125, 117, .8), 0 5px 12px rgba(8, 11, 18, .35); }
+.pet-item.pg-rare .pet-art { box-shadow: 0 0 0 1.5px #B3A27C, 0 0 12px rgba(179, 162, 124, .3); }
+
+/* 펫 미니 아바타(홈 · 스터디 · 내 정보 · 댓글) · 가챠 원형 메달 */
+.pet-mini .pet-art, .g-pet .pet-art { border-radius: 50%; background: #141D30; box-shadow: none; }
+.pet-mini .pet-art .pet-img, .g-pet .pet-art .pet-img { width: 100%; height: 100%; }
+.g-pet .pet-art { box-shadow: 0 0 0 2px color-mix(in srgb, var(--pc, #C5A15A) 60%, transparent), 0 0 18px color-mix(in srgb, var(--pc, #C5A15A) 35%, transparent); }
 </style>
 </head>
 <body>

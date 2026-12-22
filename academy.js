@@ -83,17 +83,17 @@
         { key: 'otter', name: '아기 수달', grade: 'uncommon', desc: '물속에서도 조용히 집중하는 아기 수달' },
         { key: 'redpanda', name: '레서판다', grade: 'uncommon', desc: '복슬복슬 꼬리로 시험운을 부르는 레서판다' },
         { key: 'arcticfox', name: '북극여우', grade: 'rare', desc: '눈처럼 흰 털로 추위를 이겨내는 북극여우' },
-        { key: 'snowyowl', name: '수리부엉이', grade: 'rare', desc: '밤샘 공부를 함께하는 고요한 부엉이' },
-        { key: 'blackpanther', name: '흑표범', grade: 'rare', desc: '어둠 속에서도 빛나는 집중력을 지닌 흑표범' },
+        { key: 'harpseal', name: '아기 하프물범', grade: 'rare', desc: '눈처럼 하얀 몸으로 공부 곁을 지켜주는 아기 하프물범' },
+        { key: 'quokka', name: '쿼카', grade: 'rare', desc: '세상에서 제일 웃는 얼굴로 합격을 빌어주는 쿼카' },
         { key: 'snowleopard', name: '설표', grade: 'epic', desc: '눈산의 절벽을 가볍게 오르는 설표' },
         { key: 'goldeneagle', name: '검독수리', grade: 'epic', desc: '솟아올라 멀리 내다보는 날카로운 눈의 맹금' },
         { key: 'whitepeacock', name: '백공작', grade: 'epic', desc: '하얀 깃을 활짝 펼쳐 품위를 과시하는 백공작' },
         { key: 'whitetiger', name: '백호', grade: 'legendary', desc: '눈처럼 흰 털에 금빛 눈동자를 지닌 산신의 호랑이' },
         { key: 'whiteceerdeer', name: '백색 신수 사슴', grade: 'legendary', desc: '금빛 뿔을 지닌 백색 신수 사슴' },
-        { key: 'birdofparadise', name: '극락조', grade: 'legendary', desc: '황금빛 깃을 펼쳐 보여주는 아름다운 극락조' },
+        { key: 'kangmin_shadow_knight_v3', name: '그림자 기사 강민', grade: 'legendary', desc: '어둠의 검을 든 전설의 그림자 기사, 갓생 아카데미를 지키는 수호자' },
         { key: 'goldenphoenix', name: '황금 불사조', grade: 'mythic', desc: '황금빛 날개로 영원한 불꽃을 지키는 신화의 새' },
         { key: 'whiteserpent', name: '천년 백사', grade: 'mythic', desc: '천 년을 살아낸 백색 영물, 금빛 비늘의 뱀' },
-        { key: 'moonwolf', name: '월광 은랑', grade: 'mythic', desc: '달빛을 머금은 신화 속 은빛 늑대' }
+        { key: 'kangmin_shadow_monarch_v2', name: '암흑 군주 강민', grade: 'mythic', desc: '어둠을 다스리는 신화의 군주, 그림자 군단을 거느린 최강의 존재' }
       ],
       accessories: [
         { key: 'none', name: '없음' }, { key: 'ribbon', name: '리본' }, { key: 'glasses', name: '안경' },
@@ -421,328 +421,26 @@
   }
   function manaText(n) { return '💎 ' + fmtNum(n || 0); }
 
-  // ---- SVG pet art (static markup; no user data goes into these strings) ----
-  // v4: 실제 동물 기반 18종 (6등급 × 3종) 귀여운 수집형 펫 일러스트
-  const PET_ART = {
-    pigeon: function (p) {
-      return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-        '<defs><radialGradient id="' + p + 'pg" cx=".4" cy=".3" r=".85"><stop offset="0" stop-color="#cfd8e6"/><stop offset=".6" stop-color="#8fa0b8"/><stop offset="1" stop-color="#5d6d86"/></radialGradient></defs>' +
-        '<ellipse cx="50" cy="89" rx="28" ry="5" fill="#101522" opacity=".35"/>' +
-        '<path d="M18 72 Q12 52 30 44 Q30 24 50 24 Q72 24 74 44 Q92 50 84 72 Q80 86 50 88 Q20 86 18 72 Z" fill="url(#' + p + 'pg)" stroke="#eef2f8" stroke-width="1.4" stroke-opacity=".55"/>' +
-        '<path d="M40 38 Q50 44 60 38 Q56 50 50 50 Q44 50 40 38 Z" fill="#7fb0a2" opacity=".65"/>' +
-        '<circle cx="38" cy="46" r="5.6" fill="#1a2233"/><circle cx="62" cy="46" r="5.6" fill="#1a2233"/>' +
-        '<circle cx="40" cy="44" r="2" fill="#fff"/><circle cx="64" cy="44" r="2" fill="#fff"/>' +
-        '<path d="M46 54 L50 60 L54 54 Z" fill="#f0a84c" stroke="#b87428" stroke-width="1"/>' +
-        '<circle cx="28" cy="58" r="4.2" fill="#ff9db5" opacity=".55"/><circle cx="72" cy="58" r="4.2" fill="#ff9db5" opacity=".55"/>' +
-        '<path d="M36 78 L34 86 M44 80 L44 88 M56 80 L56 88 M64 78 L66 86" stroke="#e89a5a" stroke-width="3" stroke-linecap="round"/>' +
-        '<path d="M70 68 Q84 62 88 50 Q80 56 72 58 Z" fill="#6f7f99" stroke="#cfd8e6" stroke-width="1"/>' +
-        '</svg>';
-    },
-    alpaca: function (p) {
-      return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-        '<defs><radialGradient id="' + p + 'ap" cx=".4" cy=".3" r=".85"><stop offset="0" stop-color="#fff6e6"/><stop offset=".65" stop-color="#ecdcc2"/><stop offset="1" stop-color="#cbb797"/></radialGradient></defs>' +
-        '<ellipse cx="50" cy="89" rx="26" ry="5" fill="#101522" opacity=".32"/>' +
-        '<path d="M22 70 Q16 44 30 32 Q24 16 38 18 Q40 6 52 14 Q64 4 68 18 Q82 16 74 32 Q86 44 78 70 Q70 86 50 86 Q30 86 22 70 Z" fill="url(#' + p + 'ap)" stroke="#fff8ec" stroke-width="1.4"/>' +
-        '<path d="M34 46 Q42 44 46 50 M54 50 Q58 44 66 46" stroke="#8a7656" stroke-width="2.2" fill="none" stroke-linecap="round"/>' +
-        '<circle cx="40" cy="48" r="4.6" fill="#3a3128"/><circle cx="60" cy="48" r="4.6" fill="#3a3128"/>' +
-        '<circle cx="41.6" cy="46.6" r="1.7" fill="#fff"/><circle cx="61.6" cy="46.6" r="1.7" fill="#fff"/>' +
-        '<ellipse cx="50" cy="58" rx="4" ry="2.8" fill="#a88e6c"/>' +
-        '<path d="M46 62 Q50 65 54 62" stroke="#6e5a3e" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
-        '<circle cx="30" cy="56" r="4.4" fill="#ffb3c0" opacity=".55"/><circle cx="70" cy="56" r="4.4" fill="#ffb3c0" opacity=".55"/>' +
-        '<path d="M38 22 Q42 14 46 22 M52 20 Q56 12 60 20" stroke="#e6d4b6" stroke-width="2" fill="none" stroke-linecap="round"/>' +
-        '</svg>';
-    },
-    corgi: function (p) {
-      return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-        '<defs><radialGradient id="' + p + 'cg" cx=".4" cy=".3" r=".85"><stop offset="0" stop-color="#ffc67a"/><stop offset=".6" stop-color="#e8933c"/><stop offset="1" stop-color="#b8661e"/></radialGradient></defs>' +
-        '<ellipse cx="50" cy="89" rx="30" ry="5" fill="#101522" opacity=".32"/>' +
-        '<path d="M24 48 Q14 20 34 30 Q34 42 40 46 Z" fill="#d9822e" stroke="#ffd9a3" stroke-width="1.4"/>' +
-        '<path d="M76 48 Q86 20 66 30 Q66 42 60 46 Z" fill="#d9822e" stroke="#ffd9a3" stroke-width="1.4"/>' +
-        '<path d="M29 42 Q23 27 34 33 Z" fill="#ffb3c0"/><path d="M71 42 Q77 27 66 33 Z" fill="#ffb3c0"/>' +
-        '<path d="M16 74 Q14 46 36 36 Q46 30 50 30 Q54 30 64 36 Q86 46 84 74 Q82 88 50 88 Q18 88 16 74 Z" fill="url(#' + p + 'cg)" stroke="#ffe0b0" stroke-width="1.4"/>' +
-        '<path d="M50 36 Q40 50 42 70 Q50 84 58 70 Q60 50 50 36 Z" fill="#fff6e8" opacity=".95"/>' +
-        '<path d="M34 52 Q40 48 45 53" stroke="#4a2c12" stroke-width="2.4" fill="none" stroke-linecap="round"/>' +
-        '<path d="M55 53 Q60 48 66 52" stroke="#4a2c12" stroke-width="2.4" fill="none" stroke-linecap="round"/>' +
-        '<circle cx="40" cy="56" r="3.6" fill="#3a220e"/><circle cx="60" cy="56" r="3.6" fill="#3a220e"/>' +
-        '<circle cx="41" cy="54.6" r="1.3" fill="#fff"/><circle cx="61" cy="54.6" r="1.3" fill="#fff"/>' +
-        '<ellipse cx="50" cy="63" rx="4" ry="3" fill="#3a220e"/>' +
-        '<path d="M46 67 Q50 73 54 67 Z" fill="#ff8a9c"/><path d="M50 69 L50 74" stroke="#ff8a9c" stroke-width="2.4" stroke-linecap="round"/>' +
-        '<circle cx="28" cy="64" r="4.4" fill="#ff9db5" opacity=".5"/><circle cx="72" cy="64" r="4.4" fill="#ff9db5" opacity=".5"/>' +
-        '<path d="M30 78 Q50 86 70 78" stroke="#b8661e" stroke-width="1.8" fill="none" opacity=".5"/>' +
-        '</svg>';
-    },
-    tuxcat: function (p) {
-      return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-        '<defs><radialGradient id="' + p + 'tc" cx=".4" cy=".3" r=".85"><stop offset="0" stop-color="#4a556b"/><stop offset=".65" stop-color="#272f42"/><stop offset="1" stop-color="#141a28"/></radialGradient></defs>' +
-        '<ellipse cx="50" cy="89" rx="25" ry="5" fill="#101522" opacity=".4"/>' +
-        '<path d="M26 44 L20 14 L44 30 Z" fill="#2b3346" stroke="#aab6cc" stroke-width="1.4"/>' +
-        '<path d="M74 44 L80 14 L56 30 Z" fill="#2b3346" stroke="#aab6cc" stroke-width="1.4"/>' +
-        '<path d="M29 38 L26 22 L39 31 Z" fill="#ffb3c8"/><path d="M71 38 L74 22 L61 31 Z" fill="#ffb3c8"/>' +
-        '<path d="M22 68 Q20 34 50 30 Q80 34 78 68 Q76 88 50 88 Q24 88 22 68 Z" fill="url(#' + p + 'tc)" stroke="#d6deea" stroke-width="1.4" stroke-opacity=".5"/>' +
-        '<path d="M50 52 Q36 56 34 74 Q36 86 50 86 Q64 86 66 74 Q64 56 50 52 Z" fill="#f6f2ea"/>' +
-        '<path d="M50 52 L40 60 L50 74 L60 60 Z" fill="#fff" stroke="#d8d2c4" stroke-width="1"/>' +
-        '<path d="M50 58 L44 62 L50 72 L56 62 Z" fill="#c5a15a"/>' +
-        '<ellipse cx="38" cy="50" rx="4.6" ry="5.4" fill="#d9e6a8"/><ellipse cx="62" cy="50" rx="4.6" ry="5.4" fill="#d9e6a8"/>' +
-        '<ellipse cx="38" cy="50" rx="1.4" ry="4" fill="#1c2434"/><ellipse cx="62" cy="50" rx="1.4" ry="4" fill="#1c2434"/>' +
-        '<path d="M46 62 Q50 65 54 62" stroke="#3a4358" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
-        '<path d="M50 60 L48 63 L52 63 Z" fill="#ff9db5"/>' +
-        '<circle cx="30" cy="58" r="4" fill="#ffb3c8" opacity=".35"/><circle cx="70" cy="58" r="4" fill="#ffb3c8" opacity=".35"/>' +
-        '<path d="M14 62 L26 64 M14 70 L26 69 M86 62 L74 64 M86 70 L74 69" stroke="#aab6cc" stroke-width="1.4" stroke-linecap="round" opacity=".7"/>' +
-        '</svg>';
-    },
-    otter: function (p) {
-      return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-        '<defs><radialGradient id="' + p + 'ot" cx=".4" cy=".3" r=".85"><stop offset="0" stop-color="#c99a6e"/><stop offset=".65" stop-color="#9a6e48"/><stop offset="1" stop-color="#6e4a2e"/></radialGradient></defs>' +
-        '<ellipse cx="50" cy="89" rx="27" ry="5" fill="#101522" opacity=".32"/>' +
-        '<circle cx="22" cy="42" r="8" fill="#8a6040" stroke="#d8b48c" stroke-width="1.2"/><circle cx="78" cy="42" r="8" fill="#8a6040" stroke="#d8b48c" stroke-width="1.2"/>' +
-        '<path d="M20 70 Q16 34 50 30 Q84 34 80 70 Q76 88 50 88 Q24 88 20 70 Z" fill="url(#' + p + 'ot)" stroke="#f0d8b8" stroke-width="1.4" stroke-opacity=".55"/>' +
-        '<ellipse cx="50" cy="62" rx="17" ry="14" fill="#e8c9a4" opacity=".9"/>' +
-        '<circle cx="38" cy="48" r="5" fill="#2a1a0e"/><circle cx="62" cy="48" r="5" fill="#2a1a0e"/>' +
-        '<circle cx="39.6" cy="46.4" r="1.8" fill="#fff"/><circle cx="63.6" cy="46.4" r="1.8" fill="#fff"/>' +
-        '<ellipse cx="50" cy="56" rx="4.6" ry="3.4" fill="#3a2414"/>' +
-        '<path d="M44 61 Q47 64 50 61 Q53 64 56 61" stroke="#3a2414" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
-        '<path d="M26 54 L14 52 M26 58 L14 60 M74 54 L86 52 M74 58 L86 60" stroke="#f0d8b8" stroke-width="1.4" stroke-linecap="round" opacity=".8"/>' +
-        '<circle cx="30" cy="56" r="4" fill="#ffb3c0" opacity=".5"/><circle cx="70" cy="56" r="4" fill="#ffb3c0" opacity=".5"/>' +
-        '<path d="M40 78 Q50 74 60 78 Q58 86 50 86 Q42 86 40 78 Z" fill="#f2e4cf" stroke="#c5a15a" stroke-width="1.2"/>' +
-        '<path d="M50 76 L50 86" stroke="#c5a15a" stroke-width="1.4"/>' +
-        '</svg>';
-    },
-    redpanda: function (p) {
-      return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-        '<defs><radialGradient id="' + p + 'rp" cx=".4" cy=".3" r=".85"><stop offset="0" stop-color="#f2a25c"/><stop offset=".65" stop-color="#c96f34"/><stop offset="1" stop-color="#8e4620"/></radialGradient></defs>' +
-        '<ellipse cx="50" cy="89" rx="27" ry="5" fill="#101522" opacity=".32"/>' +
-        '<path d="M70 78 Q96 74 92 54 Q90 42 80 44 Q86 54 76 62 Z" fill="#c96f34" stroke="#ffd0a0" stroke-width="1.2"/>' +
-        '<path d="M82 60 L88 58 M84 68 L91 66" stroke="#8e4620" stroke-width="2" stroke-linecap="round"/>' +
-        '<path d="M26 42 L20 14 L44 30 Z" fill="#b85e2c" stroke="#ffe0b8" stroke-width="1.4"/>' +
-        '<path d="M74 42 L80 14 L56 30 Z" fill="#b85e2c" stroke="#ffe0b8" stroke-width="1.4"/>' +
-        '<path d="M29 36 L26 22 L38 30 Z" fill="#fff2e0"/><path d="M71 36 L74 22 L62 30 Z" fill="#fff2e0"/>' +
-        '<path d="M22 66 Q20 32 50 30 Q80 32 78 66 Q76 86 50 86 Q24 86 22 66 Z" fill="url(#' + p + 'rp)" stroke="#ffe0b8" stroke-width="1.4" stroke-opacity=".55"/>' +
-        '<path d="M28 52 Q34 44 44 48 Q50 58 44 70 Q32 70 28 60 Z" fill="#fff2e0"/>' +
-        '<path d="M72 52 Q66 44 56 48 Q50 58 56 70 Q68 70 72 60 Z" fill="#fff2e0"/>' +
-        '<circle cx="39" cy="53" r="4.4" fill="#2a160c"/><circle cx="61" cy="53" r="4.4" fill="#2a160c"/>' +
-        '<circle cx="40.4" cy="51.6" r="1.6" fill="#fff"/><circle cx="62.4" cy="51.6" r="1.6" fill="#fff"/>' +
-        '<ellipse cx="50" cy="62" rx="4.4" ry="3.2" fill="#2a160c"/>' +
-        '<path d="M46 67 Q50 70 54 67" stroke="#2a160c" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
-        '<circle cx="31" cy="62" r="3.6" fill="#ffb3c0" opacity=".55"/><circle cx="69" cy="62" r="3.6" fill="#ffb3c0" opacity=".55"/>' +
-        '</svg>';
-    },
-    arcticfox: function (p) {
-      return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-        '<defs><linearGradient id="' + p + 'af" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfe0f0"/></linearGradient></defs>' +
-        '<ellipse cx="50" cy="89" rx="27" ry="5" fill="#101522" opacity=".28"/>' +
-        '<path d="M24 42 L18 12 L44 30 Z" fill="#eef6ff" stroke="#b9d2ea" stroke-width="1.4"/>' +
-        '<path d="M76 42 L82 12 L56 30 Z" fill="#eef6ff" stroke="#b9d2ea" stroke-width="1.4"/>' +
-        '<path d="M27 36 L24 21 L37 30 Z" fill="#9fc4e6"/><path d="M73 36 L76 21 L63 30 Z" fill="#9fc4e6"/>' +
-        '<path d="M22 68 Q20 34 50 30 Q80 34 78 68 Q76 88 50 88 Q24 88 22 68 Z" fill="url(#' + p + 'af)" stroke="#ffffff" stroke-width="1.4"/>' +
-        '<path d="M50 50 Q36 54 34 72 Q38 84 50 84 Q62 84 66 72 Q64 54 50 50 Z" fill="#f4f9ff"/>' +
-        '<path d="M36 52 Q42 48 46 53" stroke="#3a4a60" stroke-width="2.4" fill="none" stroke-linecap="round"/>' +
-        '<path d="M54 53 Q58 48 64 52" stroke="#3a4a60" stroke-width="2.4" fill="none" stroke-linecap="round"/>' +
-        '<circle cx="40" cy="56" r="3.6" fill="#2a3a52"/><circle cx="60" cy="56" r="3.6" fill="#2a3a52"/>' +
-        '<circle cx="41" cy="54.6" r="1.3" fill="#fff"/><circle cx="61" cy="54.6" r="1.3" fill="#fff"/>' +
-        '<path d="M47 64 L50 67 L53 64 Z" fill="#3a4a60"/>' +
-        '<path d="M50 67 L50 71 M50 71 Q46 74 43 71 M50 71 Q54 74 57 71" stroke="#3a4a60" stroke-width="1.6" fill="none" stroke-linecap="round"/>' +
-        '<circle cx="28" cy="62" r="4" fill="#ffb3c8" opacity=".5"/><circle cx="72" cy="62" r="4" fill="#ffb3c8" opacity=".5"/>' +
-        '<path d="M76 70 Q92 68 90 52 Q86 60 78 62 Z" fill="#eef6ff" stroke="#b9d2ea" stroke-width="1.2"/>' +
-        '</svg>';
-    },
-    snowyowl: function (p) {
-      return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-        '<defs><radialGradient id="' + p + 'so" cx=".4" cy=".3" r=".85"><stop offset="0" stop-color="#ffffff"/><stop offset=".65" stop-color="#dbe4ee"/><stop offset="1" stop-color="#9fb0c4"/></radialGradient></defs>' +
-        '<ellipse cx="50" cy="89" rx="25" ry="5" fill="#101522" opacity=".3"/>' +
-        '<path d="M24 36 Q20 16 34 24 Q31 30 33 38 Z" fill="#c2cedc" stroke="#ffffff" stroke-width="1.2"/>' +
-        '<path d="M76 36 Q80 16 66 24 Q69 30 67 38 Z" fill="#c2cedc" stroke="#ffffff" stroke-width="1.2"/>' +
-        '<ellipse cx="50" cy="56" rx="30" ry="32" fill="url(#' + p + 'so)" stroke="#ffffff" stroke-width="1.4"/>' +
-        '<path d="M26 62 Q20 76 30 84 Q34 74 36 64 Z" fill="#c2cedc" opacity=".7"/><path d="M74 62 Q80 76 70 84 Q66 74 64 64 Z" fill="#c2cedc" opacity=".7"/>' +
-        '<circle cx="38" cy="50" r="11.5" fill="#1c2c3e" stroke="#e0be74" stroke-width="2.2"/>' +
-        '<circle cx="62" cy="50" r="11.5" fill="#1c2c3e" stroke="#e0be74" stroke-width="2.2"/>' +
-        '<circle cx="38" cy="50" r="4.8" fill="#f0c866"/><circle cx="62" cy="50" r="4.8" fill="#f0c866"/>' +
-        '<circle cx="39.4" cy="48.6" r="1.7" fill="#fff"/><circle cx="63.4" cy="48.6" r="1.7" fill="#fff"/>' +
-        '<path d="M50 56 L45 63 L55 63 Z" fill="#f0a84c" stroke="#b87428" stroke-width="1"/>' +
-        '<path d="M40 76 Q50 82 60 76" stroke="#9fb0c4" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
-        '<path d="M42 34 L44 38 L48 40 L44 42 L42 46 L40 42 L36 40 L40 38 Z" fill="#fff3c8"/>' +
-        '</svg>';
-    },
-    blackpanther: function (p) {
-      return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-        '<defs><radialGradient id="' + p + 'bp" cx=".4" cy=".3" r=".85"><stop offset="0" stop-color="#4a4e63"/><stop offset=".65" stop-color="#262938"/><stop offset="1" stop-color="#12141f"/></radialGradient></defs>' +
-        '<ellipse cx="50" cy="89" rx="26" ry="5" fill="#101522" opacity=".4"/>' +
-        '<path d="M26 42 L20 16 L44 30 Z" fill="#232636" stroke="#8c93aa" stroke-width="1.3"/>' +
-        '<path d="M74 42 L80 16 L56 30 Z" fill="#232636" stroke="#8c93aa" stroke-width="1.3"/>' +
-        '<path d="M29 37 L26 24 L38 31 Z" fill="#8a6f8a"/><path d="M71 37 L74 24 L62 31 Z" fill="#8a6f8a"/>' +
-        '<path d="M20 68 Q18 34 50 30 Q82 34 80 68 Q78 88 50 88 Q22 88 20 68 Z" fill="url(#' + p + 'bp)" stroke="#b0b6c8" stroke-width="1.3" stroke-opacity=".45"/>' +
-        '<g fill="#6c7088" opacity=".55"><circle cx="30" cy="40" r="2.2"/><circle cx="64" cy="38" r="1.8"/><circle cx="70" cy="60" r="2"/><circle cx="28" cy="62" r="1.6"/></g>' +
-        '<ellipse cx="38" cy="52" rx="5.4" ry="4.4" fill="#f0c866"/><ellipse cx="62" cy="52" rx="5.4" ry="4.4" fill="#f0c866"/>' +
-        '<ellipse cx="38" cy="52" rx="1.6" ry="3.4" fill="#1a1c28"/><ellipse cx="62" cy="52" rx="1.6" ry="3.4" fill="#1a1c28"/>' +
-        '<circle cx="39.4" cy="50.4" r="1.2" fill="#fff"/><circle cx="63.4" cy="50.4" r="1.2" fill="#fff"/>' +
-        '<ellipse cx="50" cy="62" rx="4.2" ry="3" fill="#2f3246"/>' +
-        '<path d="M45 67 Q50 71 55 67" stroke="#8c93aa" stroke-width="1.8" fill="none" stroke-linecap="round"/>' +
-        '<path d="M30 64 L16 62 M30 68 L16 70 M70 64 L84 62 M70 68 L84 70" stroke="#b0b6c8" stroke-width="1.3" stroke-linecap="round" opacity=".6"/>' +
-        '</svg>';
-    },
-    snowleopard: function (p) {
-      return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-        '<defs><radialGradient id="' + p + 'sl" cx=".4" cy=".3" r=".85"><stop offset="0" stop-color="#f4f7fb"/><stop offset=".65" stop-color="#c9d4e0"/><stop offset="1" stop-color="#94a3b8"/></radialGradient></defs>' +
-        '<ellipse cx="50" cy="89" rx="26" ry="5" fill="#101522" opacity=".3"/>' +
-        '<path d="M26 42 L21 18 L44 30 Z" fill="#c2cedc" stroke="#ffffff" stroke-width="1.3"/>' +
-        '<path d="M74 42 L79 18 L56 30 Z" fill="#c2cedc" stroke="#ffffff" stroke-width="1.3"/>' +
-        '<path d="M29 37 L26 25 L38 31 Z" fill="#8fa1b8"/><path d="M71 37 L74 25 L62 31 Z" fill="#8fa1b8"/>' +
-        '<path d="M21 68 Q19 34 50 30 Q81 34 79 68 Q77 88 50 88 Q23 88 21 68 Z" fill="url(#' + p + 'sl)" stroke="#ffffff" stroke-width="1.4"/>' +
-        '<g fill="none" stroke="#6f7f96" stroke-width="1.8" opacity=".7"><circle cx="30" cy="42" r="3"/><circle cx="66" cy="40" r="2.6"/><circle cx="72" cy="62" r="2.8"/><circle cx="27" cy="64" r="2.4"/><circle cx="50" cy="36" r="2.2"/></g>' +
-        '<ellipse cx="38" cy="52" rx="5" ry="4.6" fill="#3a6a8a"/><ellipse cx="62" cy="52" rx="5" ry="4.6" fill="#3a6a8a"/>' +
-        '<ellipse cx="38" cy="52" rx="1.5" ry="3.4" fill="#17222e"/><ellipse cx="62" cy="52" rx="1.5" ry="3.4" fill="#17222e"/>' +
-        '<circle cx="39.4" cy="50.4" r="1.2" fill="#fff"/><circle cx="63.4" cy="50.4" r="1.2" fill="#fff"/>' +
-        '<path d="M46 62 L50 65 L54 62 Z" fill="#5a6a82"/>' +
-        '<path d="M50 65 L50 69 M50 69 Q46 72 43 69 M50 69 Q54 72 57 69" stroke="#5a6a82" stroke-width="1.6" fill="none" stroke-linecap="round"/>' +
-        '<circle cx="29" cy="60" r="3.6" fill="#ffb3c8" opacity=".5"/><circle cx="71" cy="60" r="3.6" fill="#ffb3c8" opacity=".5"/>' +
-        '<path d="M78 72 Q96 70 92 52 Q88 62 80 64 Z" fill="#dfe8f2" stroke="#ffffff" stroke-width="1.2"/>' +
-        '</svg>';
-    },
-    goldeneagle: function (p) {
-      return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-        '<defs><linearGradient id="' + p + 'ge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e2b970"/><stop offset="1" stop-color="#8a5e2a"/></linearGradient></defs>' +
-        '<ellipse cx="50" cy="89" rx="28" ry="5" fill="#110e08" opacity=".35"/>' +
-        '<path d="M26 58 Q4 42 8 20 Q26 30 38 46 Z" fill="#a8793c" stroke="#f2d39a" stroke-width="1.4"/>' +
-        '<path d="M74 58 Q96 42 92 20 Q74 30 62 46 Z" fill="#a8793c" stroke="#f2d39a" stroke-width="1.4"/>' +
-        '<path d="M20 46 L12 30 M28 50 L20 34 M80 46 L88 30 M72 50 L80 34" stroke="#7a5424" stroke-width="1.6"/>' +
-        '<ellipse cx="50" cy="56" rx="25" ry="28" fill="url(#' + p + 'ge)" stroke="#ffe9b8" stroke-width="1.4"/>' +
-        '<path d="M32 42 Q38 30 50 32 Q62 30 68 42 Q60 48 50 46 Q40 48 32 42 Z" fill="#fff4d8" opacity=".85"/>' +
-        '<path d="M35 52 Q41 48 46 53" stroke="#2e1c08" stroke-width="2.6" fill="none" stroke-linecap="round"/>' +
-        '<path d="M54 53 Q59 48 65 52" stroke="#2e1c08" stroke-width="2.6" fill="none" stroke-linecap="round"/>' +
-        '<circle cx="41" cy="56" r="3.6" fill="#2a1806"/><circle cx="59" cy="56" r="3.6" fill="#2a1806"/>' +
-        '<circle cx="42" cy="54.6" r="1.3" fill="#fff"/><circle cx="60" cy="54.6" r="1.3" fill="#fff"/>' +
-        '<path d="M44 62 Q50 60 56 62 L50 72 Z" fill="#f0a84c" stroke="#b87428" stroke-width="1.4"/>' +
-        '<path d="M50 40 L52 45 L57 46 L52 48 L50 53 L48 48 L43 46 L48 45 Z" fill="#fff1c2"/>' +
-        '<path d="M40 80 L36 88 M50 82 L50 90 M60 80 L64 88" stroke="#e0be74" stroke-width="3" stroke-linecap="round"/>' +
-        '</svg>';
-    },
-    whitepeacock: function (p) {
-      return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-        '<defs><radialGradient id="' + p + 'wp" cx=".4" cy=".3" r=".85"><stop offset="0" stop-color="#ffffff"/><stop offset=".7" stop-color="#eef2f4"/><stop offset="1" stop-color="#c2d0d6"/></radialGradient></defs>' +
-        '<ellipse cx="50" cy="89" rx="28" ry="5" fill="#101522" opacity=".25"/>' +
-        '<g stroke="#e6d9b8" stroke-width="1.4" fill="#f6f8f8">' +
-        '<path d="M50 66 Q14 56 10 24 Q28 34 40 52 Z"/><path d="M50 66 Q86 56 90 24 Q72 34 60 52 Z"/>' +
-        '<path d="M50 68 Q20 74 14 94 Q34 84 44 72 Z"/><path d="M50 68 Q80 74 86 94 Q66 84 56 72 Z"/>' +
-        '</g>' +
-        '<g fill="#c5a15a" opacity=".8"><circle cx="18" cy="34" r="2.4"/><circle cx="82" cy="34" r="2.4"/><circle cx="24" cy="82" r="2.2"/><circle cx="76" cy="82" r="2.2"/></g>' +
-        '<ellipse cx="50" cy="56" rx="18" ry="20" fill="url(#' + p + 'wp)" stroke="#ffffff" stroke-width="1.4"/>' +
-        '<path d="M42 24 Q44 12 48 18 Q50 8 52 18 Q56 12 58 24 Q50 20 50 28 Q50 20 42 24 Z" fill="#e0be74" stroke="#fff1c8" stroke-width="1"/>' +
-        '<circle cx="43" cy="52" r="3.4" fill="#2a3040"/><circle cx="57" cy="52" r="3.4" fill="#2a3040"/>' +
-        '<circle cx="44.2" cy="50.8" r="1.2" fill="#fff"/><circle cx="58.2" cy="50.8" r="1.2" fill="#fff"/>' +
-        '<path d="M46 60 L50 64 L54 60 Z" fill="#e0be74"/>' +
-        '<path d="M40 76 L36 86 M50 78 L50 88 M60 76 L64 86" stroke="#c5a15a" stroke-width="2.6" stroke-linecap="round"/>' +
-        '</svg>';
-    },
-    whitetiger: function (p) {
-      return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-        '<defs><radialGradient id="' + p + 'wt" cx=".4" cy=".3" r=".85"><stop offset="0" stop-color="#ffffff"/><stop offset=".7" stop-color="#eef1f6"/><stop offset="1" stop-color="#c2cad8"/></radialGradient></defs>' +
-        '<circle cx="50" cy="52" r="44" fill="#e0be74" opacity=".16"/>' +
-        '<ellipse cx="50" cy="89" rx="27" ry="5" fill="#101522" opacity=".3"/>' +
-        '<path d="M24 42 L18 14 L44 30 Z" fill="#eef2f8" stroke="#c5a15a" stroke-width="1.5"/>' +
-        '<path d="M76 42 L82 14 L56 30 Z" fill="#eef2f8" stroke="#c5a15a" stroke-width="1.5"/>' +
-        '<path d="M27 36 L24 22 L37 30 Z" fill="#f0b7c0"/><path d="M73 36 L76 22 L63 30 Z" fill="#f0b7c0"/>' +
-        '<path d="M20 68 Q18 34 50 30 Q82 34 80 68 Q78 88 50 88 Q22 88 20 68 Z" fill="url(#' + p + 'wt)" stroke="#e0be74" stroke-width="1.6"/>' +
-        '<g stroke="#3d4658" stroke-width="2.4" stroke-linecap="round" fill="none"><path d="M42 34 L46 42 M50 32 L50 42 M58 34 L54 42"/><path d="M24 58 L32 60 M24 66 L32 66 M76 58 L68 60 M76 66 L68 66"/></g>' +
-        '<ellipse cx="38" cy="52" rx="5.4" ry="4.8" fill="#c9972f"/><ellipse cx="62" cy="52" rx="5.4" ry="4.8" fill="#c9972f"/>' +
-        '<ellipse cx="38" cy="52" rx="1.7" ry="3.6" fill="#1a1408"/><ellipse cx="62" cy="52" rx="1.7" ry="3.6" fill="#1a1408"/>' +
-        '<circle cx="39.4" cy="50.4" r="1.3" fill="#fff"/><circle cx="63.4" cy="50.4" r="1.3" fill="#fff"/>' +
-        '<path d="M46 62 L50 65 L54 62 Z" fill="#3d4658"/>' +
-        '<path d="M50 65 L50 69 M50 69 Q46 72 43 69 M50 69 Q54 72 57 69" stroke="#3d4658" stroke-width="1.7" fill="none" stroke-linecap="round"/>' +
-        '<circle cx="29" cy="60" r="4" fill="#ffb3c8" opacity=".5"/><circle cx="71" cy="60" r="4" fill="#ffb3c8" opacity=".5"/>' +
-        '<path d="M50 28 L52 33 L57 34 L52 36 L50 41 L48 36 L43 34 L48 33 Z" fill="#e0be74"/>' +
-        '</svg>';
-    },
-    whiteceerdeer: function (p) {
-      return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-        '<defs><radialGradient id="' + p + 'wd" cx=".4" cy=".3" r=".85"><stop offset="0" stop-color="#ffffff"/><stop offset=".7" stop-color="#f2f0e6"/><stop offset="1" stop-color="#d2c9b4"/></radialGradient></defs>' +
-        '<circle cx="50" cy="52" r="44" fill="#c5a15a" opacity=".16"/>' +
-        '<ellipse cx="50" cy="89" rx="26" ry="5" fill="#101522" opacity=".28"/>' +
-        '<g stroke="#c5a15a" stroke-width="3.4" fill="none" stroke-linecap="round">' +
-        '<path d="M36 30 Q28 18 22 10 M30 22 L20 22 M26 16 L30 8"/>' +
-        '<path d="M64 30 Q72 18 78 10 M70 22 L80 22 M74 16 L70 8"/>' +
-        '</g>' +
-        '<g fill="#e8d9a8"><circle cx="22" cy="10" r="2.6"/><circle cx="78" cy="10" r="2.6"/><circle cx="30" cy="22" r="1.8"/><circle cx="70" cy="22" r="1.8"/></g>' +
-        '<ellipse cx="27" cy="44" rx="8" ry="5" fill="#f4f1e8" stroke="#d8cfba" stroke-width="1.2" transform="rotate(-28 27 44)"/>' +
-        '<ellipse cx="73" cy="44" rx="8" ry="5" fill="#f4f1e8" stroke="#d8cfba" stroke-width="1.2" transform="rotate(28 73 44)"/>' +
-        '<path d="M22 68 Q20 36 50 32 Q80 36 78 68 Q76 88 50 88 Q24 88 22 68 Z" fill="url(#' + p + 'wd)" stroke="#e0be74" stroke-width="1.5"/>' +
-        '<ellipse cx="50" cy="66" rx="13" ry="11" fill="#fffaf0" opacity=".9"/>' +
-        '<path d="M34 52 Q40 48 45 53" stroke="#4a3a22" stroke-width="2.4" fill="none" stroke-linecap="round"/>' +
-        '<path d="M55 53 Q60 48 66 52" stroke="#4a3a22" stroke-width="2.4" fill="none" stroke-linecap="round"/>' +
-        '<circle cx="40" cy="56" r="3.8" fill="#3a2c18"/><circle cx="60" cy="56" r="3.8" fill="#3a2c18"/>' +
-        '<circle cx="41" cy="54.6" r="1.4" fill="#fff"/><circle cx="61" cy="54.6" r="1.4" fill="#fff"/>' +
-        '<ellipse cx="50" cy="64" rx="3.4" ry="2.4" fill="#b88a6a"/>' +
-        '<path d="M46 68 Q50 71 54 68" stroke="#7a5a3a" stroke-width="1.7" fill="none" stroke-linecap="round"/>' +
-        '<circle cx="30" cy="62" r="3.8" fill="#ffb3c8" opacity=".5"/><circle cx="70" cy="62" r="3.8" fill="#ffb3c8" opacity=".5"/>' +
-        '<circle cx="50" cy="40" r="2.4" fill="#e0be74"/>' +
-        '</svg>';
-    },
-    birdofparadise: function (p) {
-      return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-        '<defs><linearGradient id="' + p + 'bp2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffe9a8"/><stop offset=".55" stop-color="#e0be74"/><stop offset="1" stop-color="#b07e2c"/></linearGradient></defs>' +
-        '<circle cx="50" cy="52" r="44" fill="#e0be74" opacity=".16"/>' +
-        '<ellipse cx="50" cy="89" rx="24" ry="5" fill="#101522" opacity=".3"/>' +
-        '<path d="M52 66 Q86 76 96 50 Q84 58 76 48 Q88 40 90 24 Q74 38 62 52 Z" fill="#e6b85c" stroke="#fff0c0" stroke-width="1.2"/>' +
-        '<path d="M52 68 Q82 88 74 98 Q62 86 54 78 Z" fill="#f2d38a" stroke="#fff0c0" stroke-width="1.1"/>' +
-        '<ellipse cx="44" cy="58" rx="22" ry="24" fill="url(#' + p + 'bp2)" stroke="#fff3cc" stroke-width="1.5"/>' +
-        '<path d="M36 30 Q38 16 44 22 Q46 10 50 22 Q54 16 56 30 Q46 26 46 34 Q46 26 36 30 Z" fill="#ffd76a" stroke="#fff3cc" stroke-width="1"/>' +
-        '<circle cx="37" cy="54" r="3.8" fill="#2a2008"/><circle cx="53" cy="54" r="3.8" fill="#2a2008"/>' +
-        '<circle cx="38.2" cy="52.6" r="1.4" fill="#fff"/><circle cx="54.2" cy="52.6" r="1.4" fill="#fff"/>' +
-        '<path d="M41 62 L45 67 L49 62 Z" fill="#e07a3c" stroke="#a8501c" stroke-width="1"/>' +
-        '<circle cx="29" cy="60" r="3.8" fill="#ffb3c8" opacity=".6"/><circle cx="59" cy="60" r="3.8" fill="#ffb3c8" opacity=".5"/>' +
-        '<path d="M36 80 L32 88 M44 82 L44 90" stroke="#c5a15a" stroke-width="2.8" stroke-linecap="round"/>' +
-        '<path d="M74 30 L76 36 L82 38 L76 40 L74 46 L72 40 L66 38 L72 36 Z" fill="#fff3c8"/>' +
-        '</svg>';
-    },
-    goldenphoenix: function (p) {
-      return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-        '<defs><linearGradient id="' + p + 'gp" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff3c2"/><stop offset=".5" stop-color="#e8b64a"/><stop offset="1" stop-color="#c56a1c"/></linearGradient><linearGradient id="' + p + 'gf" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#e07a2c"/><stop offset=".6" stop-color="#f2c96a"/><stop offset="1" stop-color="#fff6d4"/></linearGradient></defs>' +
-        '<circle cx="50" cy="52" r="45" fill="#e0be74" opacity=".18"/>' +
-        '<path d="M50 60 Q10 62 4 26 Q24 40 38 36 Q28 18 20 4 Q40 16 46 40 Z" fill="url(#' + p + 'gf)" stroke="#fff0c2" stroke-width="1"/>' +
-        '<path d="M50 60 Q90 62 96 26 Q76 40 62 36 Q72 18 80 4 Q60 16 54 40 Z" fill="url(#' + p + 'gf)" stroke="#fff0c2" stroke-width="1"/>' +
-        '<path d="M50 44 Q28 50 24 78 Q36 86 50 80 Q64 86 76 78 Q72 50 50 44 Z" fill="url(#' + p + 'gp)" stroke="#fff3cc" stroke-width="1.3"/>' +
-        '<circle cx="50" cy="40" r="15" fill="url(#' + p + 'gp)" stroke="#fff3cc" stroke-width="1.3"/>' +
-        '<path d="M44 26 Q46 12 50 18 Q54 8 58 24 Q52 22 50 28 Z" fill="#fff3c2" stroke="#e0be74" stroke-width="1"/>' +
-        '<path d="M42 38 Q46 35 49 38" stroke="#5a3208" stroke-width="2.4" fill="none" stroke-linecap="round"/>' +
-        '<path d="M51 38 Q55 35 59 38" stroke="#5a3208" stroke-width="2.4" fill="none" stroke-linecap="round"/>' +
-        '<path d="M50 41 L46 46 L54 46 Z" fill="#fff0a8" stroke="#c07a1c" stroke-width="1"/>' +
-        '<path d="M50 80 Q44 90 36 94 M50 80 Q50 92 50 98 M50 80 Q56 90 64 94" stroke="#f2c96a" stroke-width="3.4" stroke-linecap="round" fill="none"/>' +
-        '<g fill="#fff6d4"><circle cx="78" cy="18" r="2"/><circle cx="22" cy="22" r="1.8"/><circle cx="88" cy="48" r="1.5"/><circle cx="12" cy="48" r="1.4"/></g>' +
-        '</svg>';
-    },
-    whiteserpent: function (p) {
-      return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-        '<defs><linearGradient id="' + p + 'ws" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".7" stop-color="#f0ead8"/><stop offset="1" stop-color="#c9bfa2"/></linearGradient></defs>' +
-        '<circle cx="50" cy="52" r="44" fill="#e8e1d2" opacity=".12"/>' +
-        '<ellipse cx="50" cy="90" rx="30" ry="5" fill="#101522" opacity=".28"/>' +
-        '<path d="M22 86 Q8 70 20 58 Q34 48 34 30 Q34 14 52 12 Q72 12 76 30 Q80 48 66 58 Q56 66 58 86 Z" fill="url(#' + p + 'ws)" stroke="#e0be74" stroke-width="1.5"/>' +
-        '<g fill="none" stroke="#c5a15a" stroke-width="1.6" opacity=".75"><path d="M30 74 Q46 80 60 72"/><path d="M26 62 Q40 68 54 60"/><path d="M34 50 Q48 56 66 48"/></g>' +
-        '<ellipse cx="42" cy="34" rx="4.6" ry="5.2" fill="#c9972f"/><ellipse cx="62" cy="34" rx="4.6" ry="5.2" fill="#c9972f"/>' +
-        '<ellipse cx="42" cy="34" rx="1.4" ry="4" fill="#1a1408"/><ellipse cx="62" cy="34" rx="1.4" ry="4" fill="#1a1408"/>' +
-        '<circle cx="43.4" cy="32.4" r="1.3" fill="#fff"/><circle cx="63.4" cy="32.4" r="1.3" fill="#fff"/>' +
-        '<circle cx="33" cy="42" r="3.6" fill="#ffb3c8" opacity=".55"/><circle cx="71" cy="42" r="3.6" fill="#ffb3c8" opacity=".55"/>' +
-        '<path d="M50 46 L50 54 M50 54 L46 58 M50 54 L54 58" stroke="#c98c76" stroke-width="2" fill="none" stroke-linecap="round"/>' +
-        '<path d="M44 22 L46 26 L50 27 L46 29 L44 33 L42 29 L38 27 L42 26 Z" fill="#e0be74"/>' +
-        '</svg>';
-    },
-    moonwolf: function (p) {
-      return '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-        '<defs><linearGradient id="' + p + 'mw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f2f5fb"/><stop offset=".55" stop-color="#b8c4da"/><stop offset="1" stop-color="#6c7c9e"/></linearGradient></defs>' +
-        '<circle cx="50" cy="52" r="44" fill="#e8e1d2" opacity=".12"/>' +
-        '<path d="M76 18 Q86 26 84 38 Q78 30 72 28 Q78 24 76 18 Z" fill="#f0e4c0" opacity=".9"/>' +
-        '<ellipse cx="50" cy="89" rx="26" ry="5" fill="#101522" opacity=".32"/>' +
-        '<path d="M24 40 L18 10 L44 28 Z" fill="#8ea0c4" stroke="#eef3ff" stroke-width="1.3"/>' +
-        '<path d="M76 40 L82 10 L56 28 Z" fill="#8ea0c4" stroke="#eef3ff" stroke-width="1.3"/>' +
-        '<path d="M27 35 L23 19 L37 29 Z" fill="#3a4a6a"/><path d="M73 35 L77 19 L63 29 Z" fill="#3a4a6a"/>' +
-        '<path d="M22 66 Q20 32 50 28 Q80 32 78 66 Q76 88 50 88 Q24 88 22 66 Z" fill="url(#' + p + 'mw)" stroke="#ffffff" stroke-width="1.4"/>' +
-        '<path d="M50 50 Q38 52 36 68 Q40 82 50 84 Q60 82 64 68 Q62 52 50 50 Z" fill="#f6f9ff"/>' +
-        '<path d="M36 54 L46 58 L37 61 Z" fill="#c9a75a" stroke="#3a4a6a" stroke-width="1"/><path d="M64 54 L54 58 L63 61 Z" fill="#c9a75a" stroke="#3a4a6a" stroke-width="1"/>' +
-        '<circle cx="41" cy="58" r="1.8" fill="#1c2438"/><circle cx="59" cy="58" r="1.8" fill="#1c2438"/>' +
-        '<path d="M50 62 L45 68 L50 72 L55 68 Z" fill="#3a4a6a"/>' +
-        '<path d="M50 72 L50 76 M50 76 Q46 79 43 76 M50 76 Q54 79 57 76" stroke="#3a4a6a" stroke-width="1.6" fill="none" stroke-linecap="round"/>' +
-        '<circle cx="30" cy="62" r="3.6" fill="#ffb3c8" opacity=".5"/><circle cx="70" cy="62" r="3.6" fill="#ffb3c8" opacity=".5"/>' +
-        '<path d="M50 14 L51.6 18 L56 19.6 L51.6 21.2 L50 25 L48.4 21.2 L44 19.6 L48.4 18 Z" fill="#fff3c8"/>' +
-        '</svg>';
-    }
+  // ---- v10: 도트 픽셀 펫 이미지 (assets/pets/{key}.webp, 320×320) ----
+  // 최종 18종 로스터. 구(v4~v9) 펫 ID가 DB·로그에 남아 있으면 가장 가까운 새 펫으로 이어서 표시한다.
+  const PET_IMG_KEYS = {
+    pigeon: 1, alpaca: 1, corgi: 1, tuxcat: 1, otter: 1, redpanda: 1,
+    arcticfox: 1, harpseal: 1, quokka: 1, snowleopard: 1, goldeneagle: 1, whitepeacock: 1,
+    whitetiger: 1, whiteceerdeer: 1, kangmin_shadow_knight_v3: 1,
+    goldenphoenix: 1, whiteserpent: 1, kangmin_shadow_monarch_v2: 1
   };
+  const PET_PORTRAIT_KEYS = { kangmin_shadow_knight_v3: 1, kangmin_shadow_monarch_v2: 1 };
+  const PET_LEGACY_ALIAS = {
+    snowyowl: 'harpseal', blackpanther: 'quokka',
+    birdofparadise: 'kangmin_shadow_knight_v3', moonwolf: 'kangmin_shadow_monarch_v2',
+    owl: 'harpseal', panther: 'quokka'
+  };
+  function petArtKey(speciesKey) {
+    if (PET_IMG_KEYS[speciesKey]) return speciesKey;
+    if (PET_LEGACY_ALIAS[speciesKey]) return PET_LEGACY_ALIAS[speciesKey];
+    return 'pigeon';
+  }
+  function petArtSrc(speciesKey) { return 'assets/pets/' + petArtKey(speciesKey) + '.webp'; }
 
   // ---- 장식(accessory) 오버레이 — 100x100 좌표계에서 펫 위에 실제로 씌워진다 ----
   const ACCESSORY_ART = {
@@ -763,11 +461,17 @@
     }
   };
 
-  function petSVG(speciesKey, size, accessory) {
-    const fn = PET_ART[speciesKey] || PET_ART.pigeon;
-    const wrap = h('span', { class: 'pet-art' });
+  function petArt(speciesKey, size, accessory) {
+    const key = petArtKey(speciesKey);
+    const wrap = h('span', { class: 'pet-art ' + (PET_PORTRAIT_KEYS[key] ? 'pet-portrait' : 'pet-pixel'), dataset: { pet: key } });
     if (size) { wrap.style.width = size + 'px'; wrap.style.height = size + 'px'; }
-    wrap.innerHTML = fn('p' + (++State.avSeq) + '_');
+    const img = document.createElement('img');
+    img.className = 'pet-img';
+    img.src = petArtSrc(key);
+    img.alt = '';
+    img.draggable = false;
+    img.decoding = 'async';
+    wrap.append(img);
     const accFn = (accessory && accessory !== 'none' && ACCESSORY_ART[accessory]) ? ACCESSORY_ART[accessory] : null;
     if (accFn) {
       const overlay = document.createElement('span');
@@ -785,7 +489,7 @@
     const el = h('span', { class: 'pet-mini pg-' + pet.grade, title: '[' + g.name + '] ' + (pet.name || '') });
     el.style.width = sz + 'px';
     el.style.height = sz + 'px';
-    el.append(petSVG(pet.species, Math.max(12, sz - 4), pet.accessory));
+    el.append(petArt(pet.species, Math.max(12, sz - 4), pet.accessory));
     el.append(h('span', { class: 'pet-mini-grade', text: (g.name || '?').slice(0, 1) }));
     return el;
   }
@@ -4220,7 +3924,7 @@
     petSpeciesList().forEach(function (sp) {
       const g = petGradeInfo(sp.grade);
       const item = h('div', { class: 'pet-item catalog-item pg-' + sp.grade });
-      item.append(petSVG(sp.key, 76));
+      item.append(petArt(sp.key, 76));
       item.append(h('div', { class: 'pet-item-name', text: sp.name }));
       item.append(petGradeTag(sp.grade));
       item.append(h('div', { class: 'pet-item-sub', text: (sp.desc || '') + ' · XP ' + petMultText(g.xp_mult) }));
@@ -4249,7 +3953,7 @@
   function petItem(p) {
     const item = h('div', { class: 'pet-item' + (p.equipped ? ' equipped' : '') + ' pg-' + p.grade });
     if (p.equipped) item.append(h('span', { class: 'pet-eq-pill', text: '장착 중' }));
-    item.append(petSVG(p.species, 84, p.accessory));
+    item.append(petArt(p.species, 84, p.accessory));
     item.append(h('div', { class: 'pet-item-name', text: p.name }));
     const subBits = [];
     if (p.custom_name && p.species_name) subBits.push(p.species_name);
@@ -4332,7 +4036,7 @@
     clear(handle.content);
     const d = h('div', { class: 'pet-detail' });
     const stage = h('div', { class: 'pet-detail-stage pg-' + p.grade });
-    const art = petSVG(p.species, 158, p.accessory);
+    const art = petArt(p.species, 158, p.accessory);
     stage.append(art);
     stage.append(h('div', { class: 'pet-detail-name' }, petGradeTag(p.grade), h('span', { text: p.name })));
     stage.append(h('div', { class: 'pet-detail-sub', text: p.species_name + (p.custom_name ? ' · 내가 붙인 이름: ' + p.custom_name : '') }));
@@ -4537,7 +4241,7 @@
     const result = h('div', { class: 'g-result' });
     result.append(h('div', { class: 'g-grade', text: (pet.grade === 'mythic' ? '★ ' : '') + g.name + (pet.grade === 'mythic' ? ' ★' : '') }));
     const petWrap = h('div', { class: 'g-pet' });
-    petWrap.append(petSVG(pet.species));
+    petWrap.append(petArt(pet.species));
     result.append(petWrap);
     result.append(h('div', { class: 'g-name', text: pet.name || '' }));
     result.append(h('div', { class: 'g-mult mono', text: (pet.grade_en || g.en || '') + ' · 퀘스트 XP ' + petMultText(pet.xp_mult) + ' 배율' }));
