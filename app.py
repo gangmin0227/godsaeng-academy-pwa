@@ -163,8 +163,15 @@ STUDY_MIN_SEC = 60
 STUDY_MAX_MANUAL_MIN = 720
 STUDY_MAX_STOPWATCH_SEC = 86400
 MAX_SUBJECTS = 20
-SUBJECT_COLORS = ["#C5A15A", "#7D998F", "#A79A7D", "#D4B06A", "#8C9B93", "#E0BE74"]
+SUBJECT_COLORS = ["#E85D75", "#F59E0B", "#14B8A6", "#3B82F6", "#65A30D", "#8B5CF6", "#EC4899", "#64748B"]
 SUBJECT_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+# v9: 과목이 0개인 계정(신규 가입자 포함)에 1회 자동으로 깔아 주는 기본 과목 프리셋
+DEFAULT_SUBJECT_PRESETS = [
+    {"name": "국어", "color": "#E85D75"},
+    {"name": "수학", "color": "#F59E0B"},
+    {"name": "영어", "color": "#14B8A6"},
+    {"name": "탐구", "color": "#8B5CF6"},
+]
 WEEKDAY_KO = ["월", "화", "수", "목", "금", "토", "일"]
 
 # 모험 일지 기분 선택지
@@ -780,6 +787,7 @@ def migrate_db(con):
         ("ab_achieve", "INTEGER NOT NULL DEFAULT 0"),
         ("equipped_title", "TEXT NOT NULL DEFAULT ''"),
         ("snack_at", "REAL"),
+        ("study_presets_granted", "INTEGER NOT NULL DEFAULT 0"),
     ]
     for col, ddl in add_users:
         if col not in cols:
@@ -1606,6 +1614,7 @@ def study_overview_payload(con, row, anchor=None):
         return {r["subject_id"]: int(r["s"] or 0) for r in rs}
 
     day_map = sum_map(anchor_key, anchor_key)
+    today_map = sum_map(today, today)
     week_map = sum_map(wk_s_k, wk_e_k)
     month_map = sum_map(mo_s_k, mo_e_k)
     tot = con.execute(
@@ -1618,6 +1627,7 @@ def study_overview_payload(con, row, anchor=None):
     subjects = []
     for s in subs:
         dsec = day_map.get(s["id"], 0)
+        tsec = today_map.get(s["id"], 0)
         wsec = week_map.get(s["id"], 0)
         msec = month_map.get(s["id"], 0)
         dg = int(s["daily_goal_min"] or 0)
@@ -1628,6 +1638,7 @@ def study_overview_payload(con, row, anchor=None):
             "id": s["id"], "name": s["name"], "color": s["color"] or "#C5A15A",
             "daily_goal_min": dg, "weekly_goal_min": wg,
             "day_sec": dsec, "day_min": int(round(dsec / 60.0)),
+            "today_sec": tsec, "today_min": int(round(tsec / 60.0)),
             "week_sec": wsec, "week_min": int(round(wsec / 60.0)),
             "month_sec": msec, "month_min": int(round(msec / 60.0)),
             "daily_pct": dpct, "weekly_pct": wpct,
@@ -3595,9 +3606,92 @@ def _parse_session_minutes(data):
     return sec, None
 
 
+def _parse_hms_seconds(v):
+    """'HH:MM' 또는 'HH:MM:SS' → 자정 기준 초. 잘못된 값이면 None."""
+    s = str(v if v is not None else "").strip()
+    m = re.match(r"^(\d{1,2}):(\d{2})(?::(\d{2}))?$", s)
+    if not m:
+        return None
+    hh, mm, ss = int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)
+    if hh > 23 or mm > 59 or ss > 59:
+        return None
+    return hh * 3600 + mm * 60 + ss
+
+
+def _parse_session_time_range(start_raw, end_raw, date_key, now, today):
+    """v9 타임라인 수동 추가/수정용: 날짜 + 시작/종료 시각(HH:MM:SS)으로 세션 구간 계산."""
+    if start_raw in (None, "") or end_raw in (None, ""):
+        return None, None, None, err_json("invalid_time", "시작 시각과 종료 시각을 모두 입력해 주세요.")
+    s_sec = _parse_hms_seconds(start_raw)
+    e_sec = _parse_hms_seconds(end_raw)
+    if s_sec is None or e_sec is None:
+        return None, None, None, err_json("invalid_time", "시각은 HH:MM 또는 HH:MM:SS 형식으로 입력해 주세요.")
+    if e_sec <= s_sec:
+        return None, None, None, err_json("invalid_time", "종료 시각은 시작 시각보다 뒤여야 합니다.")
+    dur = e_sec - s_sec
+    if dur > STUDY_MAX_MANUAL_MIN * 60:
+        return None, None, None, err_json("invalid_duration", "한 세션은 최대 %d분까지 기록할 수 있습니다." % STUDY_MAX_MANUAL_MIN)
+    if dur < STUDY_MIN_SEC:
+        return None, None, None, err_json("invalid_duration", "학습 시간은 최소 1분 이상이어야 합니다.")
+    d = date.fromisoformat(date_key)
+    base_ts = datetime(d.year, d.month, d.day, 0, 0, 0, tzinfo=KST).timestamp()
+    started_at = base_ts + s_sec
+    ended_at = base_ts + e_sec
+    if date_key == today.isoformat() and ended_at > now + 90:
+        return None, None, None, err_json("invalid_time", "미래 시간은 기록할 수 없습니다.")
+    return started_at, ended_at, dur, None
+
+
 def _subjects_list(con, uid):
     subs = con.execute("SELECT * FROM subjects WHERE user_id=? ORDER BY id ASC", (uid,)).fetchall()
     return [subject_public(s) for s in subs], subject_map_of(subs)
+
+
+def ensure_subject_presets(con, uid):
+    """v9: 과목이 하나도 없는 계정에만 기본 과목(국어·수학·영어·탐구)을 1회 자동 생성.
+
+    - 기존에 과목이 있는 계정은 그대로 두고 플래그만 세운다.
+    - 사용자가 기본 과목을 모두 지워도 study_presets_granted=1 이라 다시 생기지 않는다.
+    """
+    try:
+        row = con.execute(
+            "SELECT study_presets_granted FROM users WHERE id=?", (uid,)
+        ).fetchone()
+        if row is None:
+            return False
+        if int(row["study_presets_granted"] or 0) == 1:
+            return False
+        cur = con.execute(
+            "UPDATE users SET study_presets_granted=1 WHERE id=? AND study_presets_granted=0",
+            (uid,),
+        )
+        try:
+            if cur.rowcount == 0:
+                return False
+        except Exception:
+            pass
+        count = int(con.execute(
+            "SELECT COUNT(*) c FROM subjects WHERE user_id=?", (uid,)
+        ).fetchone()["c"])
+        if count == 0:
+            t = now_ts()
+            for p in DEFAULT_SUBJECT_PRESETS:
+                con.execute(
+                    "INSERT INTO subjects (user_id, name, color, daily_goal_min, weekly_goal_min, created_at, updated_at) "
+                    "VALUES (?,?,?,?,?,?,?)",
+                    (uid, p["name"], p["color"], 60, 300, t, t),
+                )
+            con.commit()
+            return True
+        con.commit()
+        return False
+    except Exception as _e:
+        print("[study] ensure_subject_presets failed:", repr(_e), file=sys.stderr)
+        try:
+            con.commit()
+        except Exception:
+            pass
+        return False
 
 
 def _fresh_abilities(con, uid):
@@ -3617,6 +3711,7 @@ def api_study_overview():
             anchor = parse_date_key(request.args.get("date"))
             if anchor is None:
                 return err_json("invalid_date", "날짜 형식이 올바르지 않습니다. (YYYY-MM-DD)")
+        ensure_subject_presets(con, row["id"])
         payload = study_overview_payload(con, row, anchor)
         return jsonify(ok=True, **payload)
     finally:
@@ -3630,6 +3725,7 @@ def api_study_subjects():
         row, owner, err = auth(con)
         if err:
             return err
+        ensure_subject_presets(con, row["id"])
         subs, _ = _subjects_list(con, row["id"])
         return jsonify(ok=True, subjects=subs, colors=SUBJECT_COLORS, max_subjects=MAX_SUBJECTS)
     finally:
@@ -3847,9 +3943,6 @@ def api_study_session_create():
         sub = _own_subject(con, uid, data.get("subject_id"))
         if not sub:
             return err_json("invalid_subject", "과목을 선택해 주세요.")
-        dur_sec, derr = _parse_session_minutes(data)
-        if derr:
-            return derr
         now = now_ts()
         today = date.fromisoformat(kst_date(now))
         date_key = today.isoformat()
@@ -3861,12 +3954,22 @@ def api_study_session_create():
                 return err_json("invalid_date", "미래 날짜는 기록할 수 없습니다.")
             date_key = dk.isoformat()
         note = clean_line(data.get("note"), 120)
-        if date_key == today.isoformat():
-            ended_at = now
+        if ("start_time" in data) or ("end_time" in data):
+            started_at, ended_at, dur_sec, terr = _parse_session_time_range(
+                data.get("start_time"), data.get("end_time"), date_key, now, today
+            )
+            if terr:
+                return terr
         else:
-            dkd = date.fromisoformat(date_key)
-            ended_at = datetime(dkd.year, dkd.month, dkd.day, 23, 59, 0, tzinfo=KST).timestamp()
-        started_at = ended_at - dur_sec
+            dur_sec, derr = _parse_session_minutes(data)
+            if derr:
+                return derr
+            if date_key == today.isoformat():
+                ended_at = now
+            else:
+                dkd = date.fromisoformat(date_key)
+                ended_at = datetime(dkd.year, dkd.month, dkd.day, 23, 59, 0, tzinfo=KST).timestamp()
+            started_at = ended_at - dur_sec
         sid, events = insert_session(
             con, uid, sub, date_key, started_at, ended_at, dur_sec, "manual", note
         )
@@ -3901,12 +4004,6 @@ def api_study_session_update(sid):
             ).fetchone()
             if not new_sub:
                 return err_json("invalid_subject", "과목을 선택해 주세요.")
-        if any(k in data for k in ("duration_min", "minutes", "duration_sec")):
-            new_dur, derr = _parse_session_minutes(data)
-            if derr:
-                return derr
-        else:
-            new_dur = int(s["duration_sec"] or 0)
         now = now_ts()
         today = date.fromisoformat(kst_date(now))
         new_date = s["study_date"]
@@ -3918,14 +4015,27 @@ def api_study_session_update(sid):
                 return err_json("invalid_date", "미래 날짜는 기록할 수 없습니다.")
             new_date = dk.isoformat()
         note = clean_line(data.get("note"), 120) if "note" in data else (s["note"] or "")
-        ended_at = s["ended_at"]
-        if new_date != s["study_date"]:
-            if new_date == today.isoformat():
-                ended_at = now
+        if ("start_time" in data) or ("end_time" in data):
+            started_at, ended_at, new_dur, terr = _parse_session_time_range(
+                data.get("start_time"), data.get("end_time"), new_date, now, today
+            )
+            if terr:
+                return terr
+        else:
+            if any(k in data for k in ("duration_min", "minutes", "duration_sec")):
+                new_dur, derr = _parse_session_minutes(data)
+                if derr:
+                    return derr
             else:
-                dkd = date.fromisoformat(new_date)
-                ended_at = datetime(dkd.year, dkd.month, dkd.day, 23, 59, 0, tzinfo=KST).timestamp()
-        started_at = ended_at - new_dur
+                new_dur = int(s["duration_sec"] or 0)
+            ended_at = s["ended_at"]
+            if new_date != s["study_date"]:
+                if new_date == today.isoformat():
+                    ended_at = now
+                else:
+                    dkd = date.fromisoformat(new_date)
+                    ended_at = datetime(dkd.year, dkd.month, dkd.day, 23, 59, 0, tzinfo=KST).timestamp()
+            started_at = ended_at - new_dur
         new_wis, new_bxp, new_bmana = study_rewards_for(new_dur)
         old_wis = int(s["wisdom_xp"] or 0)
         old_bxp = int(s["bonus_xp"] or 0)
@@ -4021,13 +4131,35 @@ def api_study_timer_start():
         if not sub:
             return err_json("invalid_subject", "타이머를 시작할 과목을 선택해 주세요.")
         t = now_ts()
+        auto_switch = bool(data.get("auto_switch"))
         cur = con.execute("SELECT * FROM study_timers WHERE user_id=?", (uid,)).fetchone()
+        finished_row = None
+        events = []
+        discarded_sec = 0
         if cur is not None:
-            if cur["running"]:
-                return err_json("timer_active", "이미 진행 중인 타이머가 있습니다. 먼저 종료하거나 취소해 주세요.", 400,
+            if not auto_switch:
+                if cur["running"]:
+                    return err_json("timer_active", "이미 진행 중인 타이머가 있습니다. 먼저 종료하거나 취소해 주세요.", 400,
+                                    {"timer": timer_public(con, cur, t)})
+                return err_json("timer_paused", "일시정지된 타이머가 있습니다. 이어서 하거나 취소해 주세요.", 400,
                                 {"timer": timer_public(con, cur, t)})
-            return err_json("timer_paused", "일시정지된 타이머가 있습니다. 이어서 하거나 취소해 주세요.", 400,
-                            {"timer": timer_public(con, cur, t)})
+            # v9 원클릭 전환: 이전 과목 타이머를 자동 저장(1분 이상)하고 새 과목을 바로 시작한다.
+            elapsed = int(cur["accumulated_sec"] or 0)
+            if cur["running"]:
+                elapsed += max(0, int(t - cur["started_at"]))
+            prev_sub = con.execute(
+                "SELECT * FROM subjects WHERE id=? AND user_id=?", (cur["subject_id"], uid)
+            ).fetchone()
+            con.execute("DELETE FROM study_timers WHERE user_id=?", (uid,))
+            if prev_sub is not None and STUDY_MIN_SEC <= elapsed <= STUDY_MAX_STOPWATCH_SEC:
+                today_key = kst_date(t)
+                sid, evs = insert_session(
+                    con, uid, prev_sub, today_key, t - elapsed, t, elapsed, "stopwatch", cur["note"] or ""
+                )
+                events.extend(evs)
+                finished_row = con.execute("SELECT * FROM study_sessions WHERE id=?", (sid,)).fetchone()
+            else:
+                discarded_sec = max(0, elapsed)
         note = clean_line(data.get("note"), 120)
         con.execute(
             "INSERT INTO study_timers (user_id, subject_id, started_at, accumulated_sec, running, note, updated_at) "
@@ -4035,7 +4167,18 @@ def api_study_timer_start():
         )
         con.commit()
         trow = con.execute("SELECT * FROM study_timers WHERE user_id=?", (uid,)).fetchone()
-        return jsonify(ok=True, now=t, timer=timer_public(con, trow, t), message="스톱워치를 시작했습니다.")
+        finished_pub = None
+        if finished_row is not None:
+            _, smap = _subjects_list(con, uid)
+            finished_pub = session_public(finished_row, smap)
+        msg = "스톱워치를 시작했습니다."
+        if finished_pub is not None:
+            msg = finished_pub["subject_name"] + " " + fmt_dur(finished_pub["duration_sec"]) + " 저장 · " + sub["name"] + " 시작!"
+        elif discarded_sec > 0:
+            msg = "이전 과목 " + fmt_dur(discarded_sec) + "은 1분 미만이라 저장하지 않고 " + sub["name"] + " 시작!"
+        return jsonify(ok=True, now=t, timer=timer_public(con, trow, t), session=finished_pub,
+                       events=events, discarded_sec=discarded_sec,
+                       abilities=_fresh_abilities(con, uid), message=msg)
     finally:
         con.close()
 
