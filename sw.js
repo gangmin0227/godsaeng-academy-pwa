@@ -3,7 +3,7 @@
  * /api/* 요청은 절대 캐시하지 않고 네트워크로만 보냅니다.
  * 캐시 버전을 바꾸면 새 배포에서 오래된 파일이 정리됩니다.
  */
-const CACHE_NAME = 'godsaeng-academy-v8';
+const CACHE_NAME = 'godsaeng-academy-v9';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
